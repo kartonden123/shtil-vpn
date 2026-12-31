@@ -318,7 +318,7 @@ async fn update_check(app: AppHandle) -> Result<Option<UpdateInfo>, String> {
         version: u.version.clone(),
         current_version: u.current_version.clone(),
         notes: u.body.clone(),
-        date: u.date.clone(),
+        date: u.date.map(|d| d.to_string()),
     }))
 }
 
