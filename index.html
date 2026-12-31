@@ -1,0 +1,216 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <meta name="theme-color" content="#0A0A0A">
+  <title>Штиль — VPN</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 30 30'%3E%3Crect width='30' height='30' rx='9' fill='%23F5F5F5'/%3E%3Cpath d='M8 12.4c1.6-1.4 3.2-1.4 4.8 0s3.2 1.4 4.8 0 3.2-1.4 4.8 0' fill='none' stroke='%230A0A0A' stroke-width='1.7' stroke-linecap='round'/%3E%3Cpath d='M8 17.6c1.6-1.4 3.2-1.4 4.8 0s3.2 1.4 4.8 0 3.2-1.4 4.8 0' fill='none' stroke='%230A0A0A' stroke-width='1.7' stroke-linecap='round'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="styles.css">
+  <link rel="stylesheet" href="vendor/dither/dither.css">
+</head>
+<body>
+  <div class="app" id="app" data-state="connected">
+
+    <!-- Rail -->
+    <aside class="rail" aria-label="Навигация">
+      <a class="brand" href="#" aria-label="Штиль — главная">
+        <svg class="brand-mark" width="30" height="30" viewBox="0 0 30 30" fill="none" aria-hidden="true">
+          <rect width="30" height="30" rx="9" fill="#F5F5F5"/>
+          <path d="M8 12.4c1.6-1.4 3.2-1.4 4.8 0s3.2 1.4 4.8 0 3.2-1.4 4.8 0" stroke="#0A0A0A" stroke-width="1.7" stroke-linecap="round"/>
+          <path d="M8 17.6c1.6-1.4 3.2-1.4 4.8 0s3.2 1.4 4.8 0 3.2-1.4 4.8 0" stroke="#0A0A0A" stroke-width="1.7" stroke-linecap="round"/>
+        </svg>
+      </a>
+
+      <nav class="rail-nav" aria-label="Основная навигация">
+        <button class="rail-btn is-active" type="button" data-nav="connect" aria-label="Подключение" aria-current="page" title="Подключение">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true">
+            <path d="M12 3.5v8.2"/><path d="M6.7 6.6a8 8 0 1 0 10.6 0"/>
+          </svg>
+        </button>
+        <button class="rail-btn" type="button" data-focus-servers aria-label="Серверы" title="Серверы">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="12" cy="12" r="8.5"/><path d="M3.5 12h17"/><path d="M12 3.5c2.6 2.4 3.9 5.2 3.9 8.5s-1.3 6.1-3.9 8.5c-2.6-2.4-3.9-5.2-3.9-8.5S9.4 5.9 12 3.5Z"/>
+          </svg>
+        </button>
+        <button class="rail-btn" type="button" data-nav="stats" aria-label="Статистика" title="Статистика">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true">
+            <path d="M5 20V10"/><path d="M12 20V4"/><path d="M19 20v-7"/>
+          </svg>
+        </button>
+        <button class="rail-btn" type="button" data-nav="settings" aria-label="Настройки" title="Настройки">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true">
+            <path d="M4 7h9"/><path d="M17 7h3"/><circle cx="15" cy="7" r="2"/>
+            <path d="M4 17h3"/><path d="M11 17h9"/><circle cx="9" cy="17" r="2"/>
+          </svg>
+        </button>
+      </nav>
+
+      <div class="rail-foot">
+        <button class="rail-avatar" type="button" data-nav="profile" aria-label="Профиль — Алексей К." title="Профиль">АК</button>
+        <button class="rail-btn" type="button" data-nav="about" aria-label="О приложении" title="О приложении">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="12" cy="12" r="8.5"/><path d="M12 11v5"/><path d="M12 7.6v.2"/>
+          </svg>
+        </button>
+      </div>
+    </aside>
+
+    <!-- Servers -->
+    <section class="servers" aria-labelledby="serversTitle">
+      <header class="servers-head">
+        <h1 id="serversTitle">Серверы</h1>
+        <div class="search-row">
+          <label class="search">
+            <input id="locSearch" type="search" placeholder="Введите текст для поиска" autocomplete="off" spellcheck="false" aria-label="Поиск сервера">
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4 4"/></svg>
+          </label>
+          <button class="icon-ghost" id="probeAllBtn" type="button" aria-label="Проверить все серверы" title="Проверить все серверы">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4.5 15.5a8.5 8.5 0 1 1 15 0"/><path d="m12 13 3.6-3.6"/><circle cx="12" cy="13.5" r="1.2" fill="currentColor" stroke="none"/></svg>
+          </button>
+          <button class="icon-ghost" id="srvMoreBtn" type="button" data-menu="servers" aria-haspopup="menu" aria-expanded="false" aria-label="Ещё" title="Ещё">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" aria-hidden="true"><circle cx="5.5" cy="12" r="1" fill="currentColor" stroke="none"/><circle cx="12" cy="12" r="1" fill="currentColor" stroke="none"/><circle cx="18.5" cy="12" r="1" fill="currentColor" stroke="none"/></svg>
+          </button>
+        </div>
+      </header>
+
+      <div class="servers-scroll" id="serversScroll">
+        <section class="bundle" id="bundle" aria-labelledby="bundleTitle">
+          <header class="bundle-head">
+            <button class="bundle-toggle" id="bundleToggle" type="button" aria-expanded="true" aria-controls="bundleBody" aria-label="Свернуть подписку">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
+            </button>
+            <strong class="bundle-title" id="bundleTitle">Штиль Премиум</strong>
+            <div class="bundle-actions">
+              <button class="bundle-icon" id="subRefreshBtn" type="button" aria-label="Обновить подписку" title="Обновить подписку">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19.5 12a7.5 7.5 0 0 1-12.8 5.3"/><path d="M4.5 12a7.5 7.5 0 0 1 12.8-5.3"/><path d="M17.5 3.2v3.7h-3.7"/><path d="M6.5 20.8v-3.7h3.7"/></svg>
+              </button>
+              <button class="bundle-icon" type="button" data-nav="history" aria-label="История обновлений" title="История обновлений">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="8"/><path d="M12 7.8V12l2.8 1.7"/></svg>
+              </button>
+              <button class="bundle-icon" id="subMenuBtn" type="button" data-menu="bundle" aria-haspopup="menu" aria-expanded="false" aria-label="Меню подписки" title="Меню подписки">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" aria-hidden="true"><circle cx="5.5" cy="12" r="1" fill="currentColor" stroke="none"/><circle cx="12" cy="12" r="1" fill="currentColor" stroke="none"/><circle cx="18.5" cy="12" r="1" fill="currentColor" stroke="none"/></svg>
+              </button>
+            </div>
+          </header>
+
+          <div class="bundle-body" id="bundleBody">
+            <p class="bundle-sub"><time id="subUpdated" datetime="2026-12-31T17:25:00">31.12.2026 17:25</time> <span aria-hidden="true">·</span> Автообновление — 1 ч.</p>
+
+            <div class="bundle-bar-row">
+              <svg class="bundle-info" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M12 11v5"/><path d="M12 7.6v.2"/></svg>
+              <div class="usage-bar" role="progressbar" aria-label="Использовано трафика" aria-valuemin="0" aria-valuemax="100" aria-valuenow="12.4">
+                <i id="usageFill" style="width:12.4%"></i>
+                <span class="usage-label"><b id="sidebarUsed">12,4</b> ГБ / 100 ГБ</span>
+              </div>
+              <span class="bundle-expiry">Истекает: 31.01.2027</span>
+            </div>
+
+            <div class="bundle-details">
+              <b>Алексей К.</b>
+              <span>@alexey.k</span>
+              <span>Осталось дней: 31</span>
+              <span>Тариф: «Свобода»</span>
+            </div>
+
+            <div class="ks-row">
+              <span id="ksLabel">Kill Switch</span>
+              <button class="switch" id="killSwitch" type="button" role="switch" aria-checked="true" aria-labelledby="ksLabel"><i aria-hidden="true"></i></button>
+            </div>
+          </div>
+        </section>
+
+        <div class="server-list" id="locList" role="listbox" aria-label="Серверы"></div>
+        <p class="loc-empty" id="locEmpty" hidden>Ничего не найдено. Попробуйте другой запрос.</p>
+      </div>
+    </section>
+
+    <!-- Stage -->
+    <main class="stage" id="stage" aria-label="Подключение">
+      <!-- Фон Dotmira: magicui--dither-pointer-demo (Magic UI, MIT). Исходники — vendor/dotmira -->
+      <div class="dither-mount" id="ditherMount"></div>
+
+      <header class="stage-top">
+        <div class="status-block">
+          <div class="status-line">
+            <div class="status" id="statusText"><i aria-hidden="true"></i><span>Защищено</span></div>
+            <span class="status-sep" aria-hidden="true"></span>
+            <div class="timer" id="timer" aria-label="Время сеанса">00:14:32</div>
+          </div>
+          <div class="ip-line" id="ipChip" role="status" aria-live="polite">
+            <i class="ip-dot" aria-hidden="true"></i>
+            <span id="ipText">IP скрыт</span>
+            <span class="ip-sep" aria-hidden="true"></span>
+            <span class="ip-num" id="ipValue">185.24.98.112</span>
+          </div>
+        </div>
+
+        <button class="proto" id="protoBtn" type="button" data-menu="protocol" aria-haspopup="menu" aria-expanded="false" aria-label="Протокол: VLESS Reality">
+          <span id="protoLabel">VLESS · Reality</span>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
+        </button>
+      </header>
+
+      <section class="stage-mid" aria-label="Управление подключением">
+        <div class="dial-stage">
+          <svg class="dial-ticks" id="dialTicks" viewBox="0 0 360 360" aria-hidden="true"></svg>
+          <svg class="dial-ring" viewBox="0 0 360 360" aria-hidden="true">
+            <circle class="ring-track" cx="180" cy="180" r="156"/>
+            <circle class="ring-progress" cx="180" cy="180" r="156"/>
+          </svg>
+          <i class="dial-halo" aria-hidden="true"></i>
+          <i class="dial-rim" aria-hidden="true"></i>
+          <button class="dial" id="connectBtn" type="button" aria-pressed="true" aria-label="Отключить VPN">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true">
+              <path d="M12 3.2v8.4"/><path d="M6.5 6.4a8.2 8.2 0 1 0 11 0"/>
+            </svg>
+            <span class="dial-label" id="dialLabel">Отключить</span>
+          </button>
+        </div>
+
+        <div class="stage-metrics" aria-label="Показатели соединения">
+          <div class="metric">
+            <span class="metric-label">Загрузка</span>
+            <div class="metric-val"><strong id="mDown">48,2</strong><em>Мбит/с</em></div>
+          </div>
+          <div class="metric">
+            <span class="metric-label">Отдача</span>
+            <div class="metric-val"><strong id="mUp">12,6</strong><em>Мбит/с</em></div>
+          </div>
+          <div class="metric">
+            <span class="metric-label">Задержка</span>
+            <div class="metric-val"><strong id="mPing">24</strong><em>мс</em></div>
+          </div>
+        </div>
+      </section>
+
+      <footer class="stage-foot">
+        <div class="stage-current">
+          <span class="stage-flag" id="stageCode" aria-hidden="true">NL</span>
+          <strong class="stage-city" id="stageCity">Амстердам</strong>
+          <p class="conn-sub" id="connSub">Нидерланды · 24 мс</p>
+        </div>
+        <button class="ping-btn" id="pingBtn" type="button">Тест пинга</button>
+      </footer>
+
+      <!-- Внутренние страницы: статистика, настройки, профиль, о приложении, история -->
+      <section class="page" id="page" hidden aria-labelledby="pageTitle">
+        <header class="page-head">
+          <button class="page-back" id="pageBack" type="button" aria-label="Назад к подключению" title="Назад">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg>
+          </button>
+          <h2 class="page-title" id="pageTitle">Статистика</h2>
+          <span class="page-tag" id="pageTag"></span>
+        </header>
+        <div class="page-body" id="pageBody"></div>
+      </section>
+    </main>
+  </div>
+
+  <div class="popover" id="popover" role="menu" hidden></div>
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+  <script src="vendor/dither/dither-bg.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>

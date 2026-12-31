@@ -1,0 +1,17 @@
+{
+  "name": "shtil-vpn-desktop",
+  "private": true,
+  "version": "1.0.0",
+  "description": "Сборка настольного «Штиля»: Tauri 2 (Rust) + WebView2",
+  "scripts": {
+    "sync": "node scripts/sync-renderer.mjs",
+    "tauri": "tauri",
+    "dev": "npm run sync && tauri dev",
+    "build": "npm run sync && tauri build",
+    "exe": "npm run sync && tauri build --no-bundle",
+    "signer": "tauri signer generate -w ../updater.key"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "2.13.1"
+  }
+}

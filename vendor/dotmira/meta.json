@@ -1,0 +1,12 @@
+[
+  {
+    "id": "magicui--dither-pointer-demo",
+    "file": "dither-pointer-demo.tsx",
+    "bytes": 2629
+  },
+  {
+    "id": "magicui--dither",
+    "file": "dither.tsx",
+    "bytes": 64098
+  }
+]

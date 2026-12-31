@@ -1,0 +1,25 @@
+# Зависимости и результаты сборки
+desktop/node_modules/
+desktop/renderer/
+desktop/src-tauri/target/
+desktop/src-tauri/gen/
+desktop/dist/
+desktop/*.log
+
+# Ключи подписи обновлений и секреты — никогда не коммитить
+*.key
+*.key.pub
+*.pem
+*.token
+.env
+.env.*
+updater.key
+updater.key.pub
+
+# Системное и редакторы
+Thumbs.db
+Desktop.ini
+.DS_Store
+.vscode/
+.idea/
+*.swp
