@@ -23,6 +23,14 @@
   const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const isMobile = () => window.matchMedia('(max-width: 900px)').matches;
   const normSearch = (s) => String(s == null ? '' : s).toLowerCase().replace(/ё/g, 'е');
+  const pluralRu = (n, one, few, many) => {
+    const a = Math.abs(Number(n)) % 100;
+    const b = a % 10;
+    if (a > 10 && a < 20) return many;
+    if (b > 1 && b < 5) return few;
+    if (b === 1) return one;
+    return many;
+  };
 
   function fmtTime(total) {
     const s = Math.max(0, Math.floor(Number(total) || 0));
@@ -2263,12 +2271,25 @@
      Подписки: добавление, обновление, действия
      ============================================================ */
 
+  function prunePings() {
+    const alive = new Set();
+    for (const entry of Object.values(state.subServers)) {
+      if (entry && Array.isArray(entry.servers)) {
+        for (const s of entry.servers) if (s && s.id) alive.add(s.id);
+      }
+    }
+    for (const id of Object.keys(state.pings)) {
+      if (!alive.has(id)) delete state.pings[id];
+    }
+  }
+
   function installServers(subId, servers) {
     const prev = state.subServers[subId] || { servers: [], selectedId: null };
     const keep = prev.selectedId && servers.some((s) => s.id === prev.selectedId)
       ? prev.selectedId
       : (servers[0] ? servers[0].id : null);
     state.subServers[subId] = { servers, selectedId: keep };
+    prunePings();
   }
 
   function refreshSubPages() {
@@ -2281,7 +2302,7 @@
     persistNow();
     renderAll();
     if (rt.openPageName) rerenderPage();
-    showToast(`${title} · ${sub.count} серверов`);
+    showToast(`${title} · ${sub.count} ${pluralRu(sub.count, 'сервер', 'сервера', 'серверов')}`);
   }
 
   async function addSubscriptionFromUrl(url, name) {
@@ -2426,7 +2447,7 @@
       if (wasActive && (rt.status === 'connected' || rt.status === 'connecting')) {
         reconnect('подписка обновлена');
       }
-      if (!silent) showToast(`Подписка обновлена · ${sub.count} серверов`);
+      if (!silent) showToast(`Подписка обновлена · ${sub.count} ${pluralRu(sub.count, 'сервер', 'сервера', 'серверов')}`);
       return true;
     } catch (e) {
       const msg = humanError(e);
@@ -2512,6 +2533,7 @@
     const name = state.subscriptions[idx2].name;
     state.subscriptions.splice(idx2, 1);
     delete state.subServers[id];
+    prunePings();
     if (state.activeSubId === id) {
       state.activeSubId = state.subscriptions[0] ? state.subscriptions[0].id : null;
     }
