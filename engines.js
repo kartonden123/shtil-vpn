@@ -10,6 +10,8 @@
 })(typeof globalThis !== 'undefined' ? globalThis : this, function () {
   'use strict';
 
+  const GLOBAL = typeof globalThis !== 'undefined' ? globalThis : null;
+
   const PROTOCOLS = {
     vless: { label: 'VLESS', badge: 'VL', cores: ['xray', 'singbox'] },
     vmess: { label: 'VMess', badge: 'VM', cores: ['xray', 'singbox'] },
@@ -1002,25 +1004,64 @@
     return /^happ:\/\/crypt\d*\//i.test(String(raw || '').trim());
   }
 
+  function happCryptoLib() {
+    if (GLOBAL && GLOBAL.ShtilHappCrypto) return GLOBAL.ShtilHappCrypto;
+    if (typeof require === 'function') {
+      try { return require('./happ-crypto.js'); } catch (e) { /* модуль не найден */ }
+    }
+    throw new Error('модуль расшифровки ссылок Happ не загружен');
+  }
+
+  function decryptHappLink(raw) {
+    const s = String(raw == null ? '' : raw).trim();
+    if (!isHappCryptLink(s)) throw new Error('это не зашифрованная ссылка Happ');
+    return happCryptoLib().decryptLink(s);
+  }
+
+  // Разворачивает happ://add/…, happ://crypt…/… (до 6 уровней) в обычную ссылку или текст подписки.
+  function resolveHappSource(raw) {
+    let s = String(raw == null ? '' : raw).trim();
+    for (let i = 0; i < 6; i++) {
+      if (isHappCryptLink(s)) {
+        let plain;
+        try {
+          plain = decryptHappLink(s);
+        } catch (e) {
+          throw new Error('не удалось расшифровать ссылку Happ: ' + (e && e.message ? e.message : String(e)));
+        }
+        s = String(plain == null ? '' : plain).trim();
+        continue;
+      }
+      if (/^happ:\/\/(?:add|import|sub)\//i.test(s) || /^sub:\/\//i.test(s)) {
+        const unwrapped = unwrapAddLink(s);
+        if (unwrapped) { s = unwrapped.trim(); continue; }
+        break;
+      }
+      break;
+    }
+    return s;
+  }
+
   function unwrapAddLink(raw) {
+    const isLink = (v) => /^(?:https?|happ):\/\//i.test(v);
     let s = String(raw == null ? '' : raw).trim();
     for (let depth = 0; depth < 4; depth++) {
       const mAdd = /^happ:\/\/(?:add|import|sub)\/(.+)$/i.exec(s);
       const mSub = /^sub:\/\/(https?:\/\/.+)$/i.exec(s);
       if (!mAdd && !mSub) break;
-      let payload = (mAdd ? mAdd[1] : mSub[1]).trim();
-      if (/^https?:\/\//i.test(payload)) { s = payload; continue; }
+      const payload = (mAdd ? mAdd[1] : mSub[1]).trim();
+      if (isLink(payload)) { s = payload; continue; }
       let inner = payload;
       if (inner.includes('%')) {
         try { inner = decodeURIComponent(inner); } catch (e) { /* оставляем как есть */ }
       }
       inner = inner.trim();
-      if (/^https?:\/\//i.test(inner)) { s = inner; continue; }
+      if (isLink(inner)) { s = inner; continue; }
       const dec = b64DecodeText(payload);
-      if (dec && /^https?:\/\//i.test(dec.trim())) { s = dec.trim(); continue; }
+      if (dec && isLink(dec.trim())) { s = dec.trim(); continue; }
       return '';
     }
-    return s !== String(raw == null ? '' : raw).trim() && /^https?:\/\//i.test(s) ? s : '';
+    return s !== String(raw == null ? '' : raw).trim() && isLink(s) ? s : '';
   }
 
   function happKeyParam(url) {
@@ -1402,6 +1443,8 @@
     buildConfig,
     normalizeNetwork,
     isHappCryptLink,
+    decryptHappLink,
+    resolveHappSource,
     unwrapAddLink,
     happKeyParam,
     happBodyKeyName,

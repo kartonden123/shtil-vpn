@@ -230,7 +230,7 @@
         </div>
         <label class="field" id="subUrlField">
           <span class="field-label">Адрес подписки</span>
-          <input class="input" id="subUrl" type="text" placeholder="https://… или happ://add/…" autocomplete="off" spellcheck="false">
+          <input class="input" id="subUrl" type="text" placeholder="https://…, happ://add/… или happ://crypt…" autocomplete="off" spellcheck="false">
         </label>
         <label class="field" id="subLinksField" hidden>
           <span class="field-label">Список ссылок</span>
@@ -240,7 +240,7 @@
           <span class="field-label">Название <em>необязательно</em></span>
           <input class="input" id="subName" type="text" placeholder="Например, Основная" autocomplete="off">
         </label>
-        <p class="field-hint" id="subHint">Ссылка https://… или happ://add/… . Поддержаны форматы Happ: шифрование содержимого, #-директивы, JSON, SOCKS5. Ссылки happ://crypt… открывает только Happ.</p>
+        <p class="field-hint" id="subHint">Ссылка https://…, happ://add/… или happ://crypt… . Поддержаны форматы Happ: шифрованные ссылки crypt…crypt5, encrypt-tag, #-директивы, JSON, SOCKS5.</p>
         <p class="modal-error" id="subError" role="alert" hidden></p>
       </div>
       <footer class="modal-foot">
@@ -272,6 +272,8 @@
   </div>
 
   <script src="vendor/dither/dither-bg.js"></script>
+  <script src="happ-keys.js"></script>
+  <script src="happ-crypto.js"></script>
   <script src="engines.js"></script>
   <script src="app.js"></script>
 </body>

@@ -1,7 +1,7 @@
 {
   "name": "shtil-vpn-desktop",
   "private": true,
-  "version": "2.1.0",
+  "version": "2.2.0",
   "description": "Сборка настольного «Штиля»: Tauri 2 (Rust) + WebView2",
   "scripts": {
     "sync": "node scripts/sync-renderer.mjs",

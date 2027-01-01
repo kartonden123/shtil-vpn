@@ -11,8 +11,8 @@
   const HTTP_PORT = 20809;
   const NO_SERVERS_MSG = 'В подписке не найдено поддерживаемых серверов (поддержаны vless, vmess, trojan, ss, socks, hysteria2, tuic)';
   const SIX_HOURS = 6 * 60 * 60 * 1000;
-  const HAPP_CRYPT_MSG = 'Это зашифрованная ссылка Happ (happ://crypt…): её содержимое открывает только Happ. Возьмите обычную ссылку подписки https://… в личном кабинете провайдера или вставьте список серверов во вкладку «Ссылки».';
-  const SUB_URL_HINT = 'Ссылка https://… или happ://add/… . Поддержаны форматы Happ: шифрование содержимого (encrypt-tag), #-директивы, JSON, SOCKS5. Ссылки happ://crypt… открывает только Happ.';
+  const HAPP_CRYPT_MSG = 'Не удалось расшифровать ссылку Happ (happ://crypt…): неизвестный ключ или повреждённые данные.';
+  const SUB_URL_HINT = 'Ссылка https://…, happ://add/… или happ://crypt… . Поддержаны форматы Happ: шифрованные ссылки crypt…crypt5, encrypt-tag, #-директивы, JSON, SOCKS5.';
   const SUB_LINKS_HINT = 'Вставьте ссылки по одной на строку, base64-подписку или JSON. Поддержаны vless, vmess, trojan, ss, socks, hysteria2, tuic. Разбор идёт локально.';
 
   /* ============================================================
@@ -323,7 +323,7 @@
       const kind = s.kind === 'inline' ? 'inline' : 'url';
       const url = kind === 'url' && typeof s.url === 'string' ? s.url.trim() : '';
       const content = kind === 'inline' && typeof s.content === 'string' ? s.content.trim() : '';
-      if (kind === 'url' && !/^https?:\/\//i.test(url)) continue;
+      if (kind === 'url' && !/^(?:https?:\/\/|happ:\/\/)/i.test(url)) continue;
       if (kind === 'inline' && !content) continue;
 
       const rawEntry = rawSubServers[id] && typeof rawSubServers[id] === 'object' ? rawSubServers[id] : null;
@@ -2241,25 +2241,34 @@
 
     const tab = rt.subTab === 'links' ? 'links' : 'url';
     const name = els.subName.value.trim();
-    const url = els.subUrl.value.trim();
-    const text = els.subLinks.value.trim();
+    let url = tab === 'url' ? els.subUrl.value.trim() : '';
+    let text = els.subLinks.value.trim();
 
-    let targetUrl = url;
-    if (tab === 'url') {
-      if (E.isHappCryptLink(url)) {
-        showSubError(HAPP_CRYPT_MSG);
+    if (tab === 'links') {
+      const rows = text.split(/\r?\n/).map((row) => row.trim()).filter(Boolean);
+      if (rows.length === 1 && /^happ:\/\/(?:crypt\d*|add|import|sub)\//i.test(rows[0])) {
+        url = rows[0];
+        text = '';
+      }
+    }
+
+    if (url) {
+      let resolved;
+      try {
+        resolved = E.resolveHappSource(url);
+      } catch (e) {
+        showSubError(humanError(e) || HAPP_CRYPT_MSG);
         return;
       }
-      const unwrapped = E.unwrapAddLink(url);
-      if (unwrapped) targetUrl = unwrapped;
-      if (!/^https?:\/\//i.test(targetUrl)) {
+      if (/^https?:\/\//i.test(resolved)) {
+        if (!Desktop.core()) {
+          showSubError('Доступно в настольной версии');
+          return;
+        }
+      } else if (!resolved || resolved === url || /^[a-z][a-z0-9+.-]*:\/\//i.test(resolved)) {
         showSubError(/^happ:\/\//i.test(url)
-          ? 'Поддерживаются ссылки happ://add/… с обычной https://-ссылкой подписки внутри. Ссылки happ://crypt… открывает только Happ.'
-          : 'Ссылка должна начинаться с http:// или https:// (или happ://add/…)');
-        return;
-      }
-      if (!Desktop.core()) {
-        showSubError('Доступно в настольной версии');
+          ? 'Не удалось разобрать ссылку Happ: внутри нет ни адреса подписки https://…, ни списка серверов.'
+          : 'Ссылка должна начинаться с http:// или https:// (или happ://add/…, happ://crypt…)');
         return;
       }
     } else if (!text) {
@@ -2271,7 +2280,7 @@
     els.subSubmit.disabled = true;
     els.subSubmit.textContent = 'Добавление…';
     try {
-      if (tab === 'url') await addSubscriptionFromUrl(targetUrl, name);
+      if (url) await addSubscriptionFromUrl(url, name);
       else addSubscriptionFromInline(text, name);
       rt.subModalSubmitting = false;
       closeSubModal();
@@ -2324,7 +2333,9 @@
   function subscriptionFailureMessage(text, parsed) {
     const raw = String(text == null ? '' : text);
     const trimmed = raw.trim();
-    if (E.isHappCryptLink(trimmed) || /happ:\/\/crypt\d*\//i.test(raw)) return HAPP_CRYPT_MSG;
+    if (E.isHappCryptLink(trimmed) || /happ:\/\/crypt\d*\//i.test(raw)) {
+      return 'Ответ содержит зашифрованную ссылку Happ (happ://crypt…), но развернуть её в подписку не удалось.';
+    }
     if (/happ:\/\/(?:add|import|sub)\//i.test(trimmed)) {
       return 'Это ссылка-обёртка Happ. Вставьте её во вкладку «Ссылка» — Штиль развернёт её в обычную ссылку подписки.';
     }
@@ -2368,36 +2379,48 @@
     };
   }
 
-  async function addSubscriptionFromUrl(url, name) {
-    if (E.isHappCryptLink(url)) throw new Error(HAPP_CRYPT_MSG);
-    const unwrapped = E.unwrapAddLink(url);
-    if (unwrapped) url = unwrapped;
-    if (!/^https?:\/\//i.test(url)) throw new Error('Ссылка должна начинаться с http:// или https:// (или happ://add/…)');
+  async function addSubscriptionFromUrl(rawUrl, name) {
+    const source = String(rawUrl == null ? '' : rawUrl).trim();
+    let resolved;
+    try {
+      resolved = E.resolveHappSource(source);
+    } catch (e) {
+      throw new Error(humanError(e) || HAPP_CRYPT_MSG);
+    }
+    if (!resolved) throw new Error('Ссылка должна начинаться с http:// или https:// (или happ://add/…, happ://crypt…)');
+    if (!/^https?:\/\//i.test(resolved)) {
+      if (/^[a-z][a-z0-9+.-]*:\/\//i.test(resolved)) {
+        throw new Error('Ссылка должна начинаться с http:// или https:// (или happ://add/…, happ://crypt…)');
+      }
+      // Расшифрованная или развёрнутая ссылка Happ содержит сами серверы, а не URL подписки.
+      addSubscriptionFromInline(resolved, name);
+      return;
+    }
     const core = Desktop.core();
     if (!core) throw new Error('Доступно в настольной версии');
     let res;
     try {
-      res = await core.invoke('net_fetch', { url });
+      res = await core.invoke('net_fetch', { url: resolved });
     } catch (e) {
       throw new Error(humanError(e));
     }
     if (!res || !res.ok) {
       throw new Error(`Сервер подписки ответил HTTP ${res && res.status != null ? res.status : '—'}`);
     }
-    const info = await parseFetchedSubscription(url, res);
+    const info = await parseFetchedSubscription(resolved, res);
     const parsed = info.parsed;
     if (!parsed.servers.length) throw new Error(subscriptionFailureMessage(info.text, parsed));
 
     const title = info.title;
     const userinfo = info.userinfo;
-    const id = `sub_${E.hashId(url)}`;
+    const id = `sub_${E.hashId(resolved)}`;
     const now = new Date().toISOString();
     const existing = state.subscriptions.find((s) => s.id === id);
     let sub;
     if (existing) {
       if (name) existing.name = name;
       existing.kind = 'url';
-      existing.url = url;
+      existing.url = resolved;
       if (title) existing.title = title;
       if (userinfo) existing.userinfo = userinfo;
       existing.count = parsed.servers.length;
@@ -2408,8 +2431,8 @@
     } else {
       sub = {
         id,
-        name: name || title || hostOf(url) || 'Подписка',
-        url,
+        name: name || title || hostOf(resolved) || 'Подписка',
+        url: resolved,
         kind: 'url',
         addedAt: now,
         updatedAt: now,
@@ -2480,23 +2503,38 @@
     try {
       let servers = [];
       if (sub.kind === 'url') {
-        const core = Desktop.core();
-        if (!core) throw new Error('Доступно в настольной версии');
-        let res;
+        let resolved = sub.url;
         try {
-          res = await core.invoke('net_fetch', { url: sub.url });
+          resolved = E.resolveHappSource(sub.url);
         } catch (e) {
-          throw new Error(humanError(e));
+          throw new Error(humanError(e) || HAPP_CRYPT_MSG);
         }
-        if (!res || !res.ok) {
-          throw new Error(`Сервер подписки ответил HTTP ${res && res.status != null ? res.status : '—'}`);
+        if (/^https?:\/\//i.test(resolved)) {
+          const core = Desktop.core();
+          if (!core) throw new Error('Доступно в настольной версии');
+          let res;
+          try {
+            res = await core.invoke('net_fetch', { url: resolved });
+          } catch (e) {
+            throw new Error(humanError(e));
+          }
+          if (!res || !res.ok) {
+            throw new Error(`Сервер подписки ответил HTTP ${res && res.status != null ? res.status : '—'}`);
+          }
+          const info = await parseFetchedSubscription(resolved, res);
+          const parsed = info.parsed;
+          if (!parsed.servers.length) throw new Error(subscriptionFailureMessage(info.text, parsed));
+          servers = parsed.servers;
+          if (info.title) sub.title = info.title;
+          if (info.userinfo) sub.userinfo = info.userinfo;
+        } else {
+          const parsed = E.parseSubscription(resolved || '');
+          if (!parsed.servers.length) throw new Error(subscriptionFailureMessage(resolved || '', parsed));
+          servers = parsed.servers;
+          const meta = parsed.meta || {};
+          if (meta.title) sub.title = meta.title;
+          if (meta.userinfo) sub.userinfo = meta.userinfo;
         }
-        const info = await parseFetchedSubscription(sub.url, res);
-        const parsed = info.parsed;
-        if (!parsed.servers.length) throw new Error(subscriptionFailureMessage(info.text, parsed));
-        servers = parsed.servers;
-        if (info.title) sub.title = info.title;
-        if (info.userinfo) sub.userinfo = info.userinfo;
       } else {
         const parsed = E.parseSubscription(sub.content || '');
         if (!parsed.servers.length) throw new Error(subscriptionFailureMessage(sub.content || '', parsed));

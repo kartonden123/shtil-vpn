@@ -2,8 +2,8 @@
 
 Минималистичный настольный VPN-клиент: **Tauri 2 (Rust + WebView2)** и интерфейс на чистом HTML/CSS/JS без сборщика.
 
-- подписки: добавление по URL (включая `happ://add/…`) или вставкой ссылок/base64, обновление по расписанию, переименование, удаление, выбор активной, профиль и трафик из `subscription-userinfo`;
-- форматы Happ: шифрование содержимого AES-128-GCM (`encrypt-tag` + `?key=keyNN`), `#`/`//`-директивы метаданных (`profile-title`, `subscription-userinfo`, `announce`, `profile-update-interval` и др.), JSON-подписки (Xray-конфиги Remnawave/3x-ui, outbounds sing-box, SIP008). Ссылки `happ://cryptN/…` открывает только Happ — для «Штиля» нужна обычная `https://`-ссылка подписки или список серверов;
+- подписки: добавление по URL (включая `happ://add/…` и `happ://crypt…`) или вставкой ссылок/base64, обновление по расписанию, переименование, удаление, выбор активной, профиль и трафик из `subscription-userinfo`;
+- форматы Happ: зашифрованные ссылки `happ://crypt/…`, `crypt2/…`, `crypt3/…`, `crypt4/…`, `crypt5/…` (расшифровка локально, без Happ), шифрование содержимого AES-128-GCM (`encrypt-tag` + `?key=keyNN`), `#`/`//`-директивы метаданных (`profile-title`, `subscription-userinfo`, `announce`, `profile-update-interval` и др.), JSON-подписки (Xray-конфиги Remnawave/3x-ui, outbounds sing-box, SIP008). Расшифрованная ссылка может вести на `https://`-подписку или сразу содержать список серверов;
 - протоколы: `vless://`, `vmess://`, `trojan://`, `ss://`, `socks://`/`socks5://` (Xray и sing-box), `hysteria2://` (включая `auth`, `port`, `mportHopInt`), `tuic://` (sing-box);
 - подписки без единого распознанного сервера не сохраняются (пустых подписок в списке нет);
 - реальные ядра: встроенные Xray-core и sing-box, обновление с GitHub Releases (вручную и автоматически);
@@ -19,6 +19,7 @@
 ```
 index.html, styles.css, app.js   интерфейс (открывается и как обычная веб-страница)
 engines.js                       парсер ссылок/подписок и генератор конфигов Xray / sing-box
+happ-crypto.js, happ-keys.js     локальная расшифровка ссылок Happ (crypt…crypt5), ключи
 fonts/, vendor/                  шрифты и сборка фона Dotmira (dither-bg.js, dither.css)
 desktop/                         настольная оболочка Tauri
   scripts/sync-renderer.mjs      копирует веб-часть в desktop/renderer перед сборкой
@@ -64,7 +65,7 @@ npm run build
 ## Автообновления
 
 1. Поднимите версию в `desktop/src-tauri/Cargo.toml`, `desktop/src-tauri/tauri.conf.json` и `desktop/package.json`.
-2. Закоммитьте и поставьте тег: `git tag v2.1.1 && git push origin v2.1.1`.
+2. Закоммитьте и поставьте тег: `git tag v2.2.0 && git push origin v2.2.0`.
 3. GitHub Actions (`.github/workflows/release.yml`) скачает ядра, соберёт установщик, подпишет его ключом из секрета `TAURI_SIGNING_PRIVATE_KEY` и создаст релиз с `latest.json`.
 4. Установленная версия приложения увидит обновление в «О приложении» → «Проверить обновления» → «Установить и перезапустить».
 
@@ -79,4 +80,5 @@ npm run build
 - Wintun — GPL-2.0 с исключением для распространения (встроен в установщик);
 - гео-базы Xray и правила sing-box (`geoip-ru.srs` и др.) — из репозиториев SagerNet;
 - фон: Magic UI Dither, MIT — см. `vendor/dotmira/meta.json` и `vendor/dither/README.md`;
+- расшифровка ссылок Happ (`happ-crypto.js`, `happ-keys.js`) — по открытой реализации Happwner (github.com/Omegaplexx/Happwner);
 - остальной код — © Штиль.

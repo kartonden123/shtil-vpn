@@ -8,7 +8,7 @@ const DESKTOP = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..")
 const WEB = path.resolve(DESKTOP, "..");
 const OUT = path.join(DESKTOP, "renderer");
 
-const FILES = ["index.html", "styles.css", "engines.js", "app.js"];
+const FILES = ["index.html", "styles.css", "happ-keys.js", "happ-crypto.js", "engines.js", "app.js"];
 const DIRS = ["fonts", "vendor"];
 
 fs.rmSync(OUT, { recursive: true, force: true });
