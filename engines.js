@@ -151,6 +151,7 @@
     if (t === 'grpc') return 'grpc';
     if (t === 'http' || t === 'h2') return 'http';
     if (t === 'httpupgrade') return 'httpupgrade';
+    if (t === 'xhttp' || t === 'splithttp') return 'xhttp';
     return t;
   }
 
@@ -160,6 +161,33 @@
 
   function truthy(v) {
     return v === true || v === 1 || v === '1' || v === 'true' || v === 'yes';
+  }
+
+  // extra из query-параметра ссылки: JSON-объект, иначе исходная строка.
+  function parseExtraParam(raw) {
+    if (raw == null || raw === '') return null;
+    if (typeof raw === 'object') return raw;
+    const s = String(raw);
+    try {
+      return JSON.parse(s);
+    } catch (e) {
+      return s;
+    }
+  }
+
+  // extra для xhttpSettings: только непустой объект (строку-валидный JSON тоже разворачиваем).
+  function parseXhttpExtra(raw) {
+    if (raw == null || raw === '') return null;
+    if (typeof raw === 'object') {
+      return !Array.isArray(raw) && Object.keys(raw).length ? raw : null;
+    }
+    const s = String(raw).trim();
+    if (!s) return null;
+    try {
+      const v = JSON.parse(s);
+      if (v && typeof v === 'object' && !Array.isArray(v) && Object.keys(v).length) return v;
+    } catch (e) { /* не JSON */ }
+    return null;
   }
 
   /* ---------- разбор одной ссылки ---------- */
@@ -214,6 +242,7 @@
     if (!['tls', 'reality', 'none'].includes(security)) security = 'none';
 
     const network = normalizeNetwork(q.get('type') || q.get('net') || 'tcp');
+    const modeParam = q.get('mode') || '';
 
     const p = {
       protocol: scheme,
@@ -234,7 +263,9 @@
       wsHost: q.get('host') || '',
       path: q.get('path') || '',
       serviceName: q.get('serviceName') || q.get('service_name') || '',
-      grpcMode: q.get('mode') || '',
+      grpcMode: network === 'grpc' ? modeParam : '',
+      xhttpMode: network === 'xhttp' ? modeParam : '',
+      extra: network === 'xhttp' ? parseExtraParam(q.get('extra')) : null,
       headerType: q.get('headerType') || '',
       alpn: splitAlpn(q.get('alpn')),
       allowInsecure: truthy(q.get('allowInsecure') || q.get('insecure') || q.get('skip-cert-verify')),
@@ -447,6 +478,11 @@
     return 's' + (h >>> 0).toString(36) + s.length.toString(36);
   }
 
+  // Обобщённые имена групповых/балансирующих конфигов.
+  function isGenericServerName(name) {
+    return /автовыбор|auto[\s_-]?select|выбор|балансир|balancer|⚡|\[(?:lte|wifi)\]/i.test(String(name || ''));
+  }
+
   function parseLines(text) {
     const servers = [];
     const seen = new Set();
@@ -462,7 +498,17 @@
       // Идентификатор не зависит от подписи (#name): один и тот же сервер
       // сохраняет выбор при обновлении подписки.
       const id = hashId(p.link.split('#')[0]);
-      if (seen.has(id)) continue;
+      if (seen.has(id)) {
+        // Групповые конфиги (Автовыбор [LTE]/[WIFI]) дают вложенным серверам
+        // общее имя. Если тот же сервер дальше встречается с нормальным именем
+        // (страна/назначение) — отдаём приоритет ему, не плодя дубль.
+        const prev = servers.find((s) => s.id === id);
+        const newName = (p.name || '').trim();
+        if (prev && isGenericServerName(prev.name) && newName && !isGenericServerName(newName)) {
+          prev.name = newName;
+        }
+        continue;
+      }
       seen.add(id);
       const label = PROTOCOLS[p.protocol].label;
       servers.push({
@@ -474,6 +520,17 @@
         port: p.port,
         link: p.link,
       });
+    }
+    // Если обобщённое имя осталось у сервера, для которого есть конкретное имя
+    // на том же host:port (тот же протокол) — подписываем с пометкой (2), (3)…
+    for (const s of servers) {
+      if (!isGenericServerName(s.name)) continue;
+      const same = servers.find((x) => x !== s && x.protocol === s.protocol && x.host === s.host && x.port === s.port && !isGenericServerName(x.name));
+      if (!same) continue;
+      let n = 2;
+      let cand = `${same.name} (${n})`;
+      while (servers.some((x) => x.name === cand)) { n += 1; cand = `${same.name} (${n})`; }
+      s.name = cand;
     }
     return { servers, invalid, unsupported };
   }
@@ -693,12 +750,21 @@
       const hu = s.httpupgradeSettings || {};
       if (hu.path) out.path = hu.path;
       if (hu.host) out.host = Array.isArray(hu.host) ? hu.host.join(',') : hu.host;
-    } else if (network === 'xhttp' || network === 'splithttp') {
+    } else if (network === 'xhttp') {
       const xh = s.xhttpSettings || s.splithttpSettings || {};
       out.type = 'xhttp';
       if (xh.path) out.path = xh.path;
-      if (xh.host) out.host = xh.host;
+      const xhHeaders = xh.headers && typeof xh.headers === 'object' ? xh.headers : {};
+      const xhHost = xh.host || xhHeaders.Host || xhHeaders.host || '';
+      if (xhHost) out.host = Array.isArray(xhHost) ? xhHost.join(',') : xhHost;
       if (xh.mode) out.mode = xh.mode;
+      if (xh.extra != null) {
+        if (typeof xh.extra === 'string') {
+          if (xh.extra.trim()) out.extra = xh.extra;
+        } else if (typeof xh.extra === 'object' && Object.keys(xh.extra).length) {
+          out.extra = JSON.stringify(xh.extra);
+        }
+      }
     } else if (network === 'tcp') {
       const tcp = s.tcpSettings || {};
       const header = tcp.header && typeof tcp.header === 'object' ? tcp.header : {};
@@ -1146,8 +1212,14 @@
     if (!meta.cores.includes(core)) {
       throw new Error(`Ядро ${core === 'xray' ? 'Xray' : 'sing-box'} не поддерживает ${meta.label}. Выберите ядро sing-box.`);
     }
+    if (p.network === 'xhttp') {
+      if (core !== 'xray') {
+        throw new Error('Транспорт «xhttp» поддерживается только ядром Xray. Переключите ядро в настройках.');
+      }
+      return p;
+    }
     if (p.network !== 'tcp' && p.network !== 'ws' && p.network !== 'grpc' && p.network !== 'http' && p.network !== 'httpupgrade') {
-      throw new Error(`Транспорт «${p.network}» не поддерживается. Доступны tcp, ws, grpc, http, httpupgrade.`);
+      throw new Error(`Транспорт «${p.network}» не поддерживается. Доступны tcp, ws, grpc, http, httpupgrade, xhttp.`);
     }
     return p;
   }
@@ -1198,6 +1270,12 @@
       s.httpSettings = h;
     } else if (net === 'httpupgrade') {
       s.httpupgradeSettings = { path: p.path || '/', host: p.wsHost || '' };
+    } else if (net === 'xhttp') {
+      const xh = { path: p.path || '/', host: p.wsHost || p.host || '' };
+      if (p.xhttpMode) xh.mode = p.xhttpMode;
+      const extra = parseXhttpExtra(p.extra);
+      if (extra) xh.extra = extra;
+      s.xhttpSettings = xh;
     }
     return s;
   }
@@ -1310,6 +1388,9 @@
       if (p.wsHost) t.host = p.wsHost;
       return t;
     }
+    if (p.network === 'xhttp') {
+      throw new Error('Транспорт «xhttp» поддерживается только ядром Xray. Переключите ядро в настройках.');
+    }
     throw new Error(`Транспорт «${p.network}» не поддерживается`);
   }
 
@@ -1366,7 +1447,7 @@
       ruleSets.push({ tag, type: 'local', format: 'binary', path: `${rulesDir}/${file}` });
     };
     if (tun) rules.push({ protocol: 'dns', action: 'hijack-dns' });
-    if (routing.bypassLan !== false) rules.push({ ip_is_private: true, action: 'route', outbound: 'direct' });
+    // Реклама блокируется до обхода РФ: рекламные домены в зоне .ru тоже не пройдут.
     if (routing.blockAds) {
       addRuleSet('ads', 'geosite-category-ads-all.srs');
       rules.push({ rule_set: 'ads', action: 'reject' });
@@ -1377,12 +1458,14 @@
       rules.push({ rule_set: 'ru-domains', action: 'route', outbound: 'direct' });
       rules.push({ rule_set: 'ru-ip', action: 'route', outbound: 'direct' });
     }
+    if (routing.bypassLan !== false) rules.push({ ip_is_private: true, action: 'route', outbound: 'direct' });
 
     const inbounds = [
       { type: 'socks', tag: 'socks-in', listen: '127.0.0.1', listen_port: socksPort },
       { type: 'http', tag: 'http-in', listen: '127.0.0.1', listen_port: httpPort },
     ];
     if (tun) {
+      // STL-туннель: TUN-стек sing-box, настроенный на низкую задержку в играх и Discord.
       inbounds.push({
         type: 'tun',
         tag: 'tun-in',
@@ -1392,22 +1475,34 @@
         auto_route: true,
         strict_route: true,
         stack: 'mixed',
+        // Полный конус NAT: входящие UDP-пакеты (голос Discord, игры) не режутся симметричным NAT.
+        endpoint_independent_nat: true,
+        // Держим UDP-ассоциации дольше, чтобы игра не пересоздавала сокет на каждый пакет.
+        udp_timeout: '2m',
       });
+    }
+
+    const dns = tun
+      ? {
+          servers: [
+            { type: 'https', tag: 'remote', server: '1.1.1.1', detour: 'proxy' },
+            { type: 'local', tag: 'local' },
+          ],
+          final: 'remote',
+          // IPv4 в приоритете: меньше лишних AAAA-запросов и обрывов в IPv4-only играх.
+          strategy: 'prefer_ipv4',
+        }
+      : { servers: [{ type: 'local', tag: 'local' }] };
+    if (tun && routing.bypassRu && ruleSets.some((r) => r.tag === 'ru-domains')) {
+      // Российские домены резолвим локально, а не через туннель — экономит задержку.
+      dns.rules = [{ rule_set: 'ru-domains', server: 'local' }];
     }
 
     const config = {
       log: { level: 'warn', timestamp: true },
       inbounds,
       outbounds: [singBoxOutbound(p), { type: 'direct', tag: 'direct' }],
-      dns: tun
-        ? {
-            servers: [
-              { type: 'https', tag: 'remote', server: '1.1.1.1', detour: 'proxy' },
-              { type: 'local', tag: 'local' },
-            ],
-            final: 'remote',
-          }
-        : { servers: [{ type: 'local', tag: 'local' }] },
+      dns,
       route: { auto_detect_interface: true, final: 'proxy', default_domain_resolver: 'local', rules },
     };
     if (ruleSets.length) config.route.rule_set = ruleSets;

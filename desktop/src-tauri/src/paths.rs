@@ -24,6 +24,23 @@ pub fn user_cores_dir() -> PathBuf {
     local_base().join("cores")
 }
 
+/// Пользовательские гео-файлы Xray (geoip.dat, geosite.dat).
+pub fn user_geo_dir() -> PathBuf {
+    local_base().join("geo")
+}
+
+/// Пользовательские правила маршрутизации sing-box (.srs).
+pub fn user_rules_dir() -> PathBuf {
+    local_base().join("rules")
+}
+
+/// Полный комплект правил маршрутизации.
+pub const RULES_FILES: [&str; 3] = [
+    "geoip-ru.srs",
+    "geosite-category-ru.srs",
+    "geosite-category-ads-all.srs",
+];
+
 pub fn ensure_dir(path: &Path) -> Result<(), String> {
     std::fs::create_dir_all(path)
         .map_err(|e| format!("не удалось создать папку {}: {e}", path.display()))
@@ -65,6 +82,10 @@ pub fn bundled_cores_dir(app: &AppHandle) -> PathBuf {
 }
 
 pub fn rules_dir(app: &AppHandle) -> PathBuf {
+    let user = user_rules_dir();
+    if RULES_FILES.iter().all(|f| user.join(f).is_file()) {
+        return user;
+    }
     resource_sub(app, "rules")
 }
 

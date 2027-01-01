@@ -36,6 +36,10 @@ pub struct CoreStatus {
 pub struct RulesStatus {
     dir: String,
     available: bool,
+    /// Откуда взяты гео-файлы и правила: "user" | "bundled" | null.
+    source: Option<String>,
+    /// Время (unix ms) самого старого из пользовательских файлов, если используется user-копия.
+    updated_at: Option<u64>,
 }
 
 #[derive(Serialize, Clone)]
@@ -75,6 +79,16 @@ pub struct UpdatedCore {
 pub struct CoresUpdateResult {
     ok: bool,
     updated: Vec<UpdatedCore>,
+    status: CoresStatus,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GeoUpdateResult {
+    ok: bool,
+    updated: Vec<String>,
+    failed: Vec<String>,
+    updated_at: Option<u64>,
     status: CoresStatus,
 }
 
@@ -196,15 +210,59 @@ fn read_status(app: &AppHandle) -> CoresStatus {
     };
 
     let rdir = paths::rules_dir(app);
-    let srs_ok = [
-        "geoip-ru.srs",
-        "geosite-category-ru.srs",
-        "geosite-category-ads-all.srs",
-    ]
-    .iter()
-    .all(|f| rdir.join(f).is_file());
+    let srs_ok = paths::RULES_FILES.iter().all(|f| rdir.join(f).is_file());
+
     let xray_dir = paths::bundled_core_dir(app, "xray");
-    let geo_ok = xray_dir.join("geoip.dat").is_file() && xray_dir.join("geosite.dat").is_file();
+    let bundled_geo_ok =
+        xray_dir.join("geoip.dat").is_file() && xray_dir.join("geosite.dat").is_file();
+    let user_geo = paths::user_geo_dir();
+    let user_geo_ok = GEO_FILES
+        .iter()
+        .all(|f| user_geo.join(f).is_file());
+    let geo_ok = bundled_geo_ok || user_geo_ok;
+
+    let user_rules = paths::user_rules_dir();
+    let user_rules_ok = paths::RULES_FILES
+        .iter()
+        .all(|f| user_rules.join(f).is_file());
+
+    // Пользовательские копии в приоритете: rules_dir() уже вернул user_rules_dir,
+    // если там полный комплект; для гео-файлов приоритет у user_geo_dir.
+    let user_in_use = (srs_ok && user_rules_ok) || (geo_ok && user_geo_ok);
+    let source = if !srs_ok && !geo_ok {
+        None
+    } else if user_in_use {
+        Some("user".to_string())
+    } else {
+        Some("bundled".to_string())
+    };
+    let updated_at = if user_in_use {
+        let mut stamps: Vec<u64> = Vec::new();
+        let mut all_ok = true;
+        if user_rules_ok {
+            for f in paths::RULES_FILES {
+                match file_mtime_ms(&user_rules.join(f)) {
+                    Some(t) => stamps.push(t),
+                    None => all_ok = false,
+                }
+            }
+        }
+        if user_geo_ok {
+            for f in GEO_FILES {
+                match file_mtime_ms(&user_geo.join(f)) {
+                    Some(t) => stamps.push(t),
+                    None => all_ok = false,
+                }
+            }
+        }
+        if all_ok && !stamps.is_empty() {
+            stamps.into_iter().min()
+        } else {
+            None
+        }
+    } else {
+        None
+    };
 
     CoresStatus {
         xray: build_core_status(bundled_xray, user_xray),
@@ -212,8 +270,28 @@ fn read_status(app: &AppHandle) -> CoresStatus {
         rules: RulesStatus {
             dir: rdir.to_string_lossy().into_owned(),
             available: srs_ok && geo_ok,
+            source,
+            updated_at,
         },
     }
+}
+
+/// Гео-файлы Xray в пользовательской папке.
+const GEO_FILES: [&str; 2] = ["geoip.dat", "geosite.dat"];
+
+fn file_mtime_ms(path: &Path) -> Option<u64> {
+    let modified = std::fs::metadata(path).ok()?.modified().ok()?;
+    modified
+        .duration_since(std::time::UNIX_EPOCH)
+        .ok()
+        .map(|d| d.as_millis() as u64)
+}
+
+fn now_ms() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis() as u64)
+        .unwrap_or(0)
 }
 
 #[tauri::command]
@@ -591,6 +669,210 @@ pub async fn cores_update(
     Ok(CoresUpdateResult {
         ok: true,
         updated,
+        status,
+    })
+}
+
+/* ============================================================
+   Гео-файлы и правила маршрутизации
+   ============================================================ */
+
+const GEO_USER_AGENT: &str = "Shtil/2.3 (Windows)";
+const GEO_MIN_DAT: usize = 100_000;
+const GEO_MIN_SRS: usize = 500;
+const GEO_MAX_DAT_IP: usize = 80 * 1024 * 1024;
+const GEO_MAX_DAT_SITE: usize = 150 * 1024 * 1024;
+const GEO_MAX_SRS: usize = 20 * 1024 * 1024;
+
+struct GeoAsset {
+    name: &'static str,
+    url: &'static str,
+    dir: std::path::PathBuf,
+    min_size: usize,
+    max_size: usize,
+}
+
+async fn download_geo_asset(
+    client: &reqwest::Client,
+    asset: &GeoAsset,
+) -> Result<Vec<u8>, String> {
+    let mut resp = client
+        .get(asset.url)
+        .header("Accept", "application/octet-stream")
+        .send()
+        .await
+        .map_err(|e| {
+            if e.is_timeout() {
+                "сервер не ответил вовремя".to_string()
+            } else {
+                format!("сеть: {e}")
+            }
+        })?;
+    let status = resp.status();
+    if !status.is_success() {
+        return Err(format!("HTTP {}", status.as_u16()));
+    }
+    if let Some(len) = resp.content_length() {
+        if len > asset.max_size as u64 {
+            return Err(format!("файл слишком большой ({len} байт)"));
+        }
+    }
+    let mut buf: Vec<u8> = Vec::new();
+    while let Some(chunk) = resp.chunk().await.map_err(|e| {
+        if e.is_timeout() {
+            "загрузка заняла слишком много времени".to_string()
+        } else {
+            format!("чтение ответа: {e}")
+        }
+    })? {
+        if buf.len() + chunk.len() > asset.max_size {
+            return Err(format!(
+                "файл больше допустимого размера ({} МБ)",
+                asset.max_size / (1024 * 1024)
+            ));
+        }
+        buf.extend_from_slice(&chunk);
+    }
+    if buf.len() < asset.min_size {
+        return Err(format!(
+            "файл слишком мал ({} байт, минимум {})",
+            buf.len(),
+            asset.min_size
+        ));
+    }
+    Ok(buf)
+}
+
+/// Пишет файл атомарно: во временный `<name>.new` в целевой папке, затем rename;
+/// при ошибке rename — remove + rename. Битые/временные файлы не остаются.
+fn install_geo_file(dir: &Path, name: &str, bytes: &[u8]) -> Result<(), String> {
+    paths::ensure_dir(dir)?;
+    let dest = dir.join(name);
+    let tmp = dir.join(format!("{name}.new"));
+    if let Err(e) = std::fs::write(&tmp, bytes) {
+        let _ = std::fs::remove_file(&tmp);
+        return Err(format!("не удалось записать {name}: {e}"));
+    }
+    if std::fs::rename(&tmp, &dest).is_ok() {
+        return Ok(());
+    }
+    let mut last_err = String::new();
+    for _ in 0..4 {
+        if dest.exists() {
+            if let Err(e) = std::fs::remove_file(&dest) {
+                last_err = e.to_string();
+                std::thread::sleep(Duration::from_millis(150));
+                continue;
+            }
+        }
+        match std::fs::rename(&tmp, &dest) {
+            Ok(()) => return Ok(()),
+            Err(e) => {
+                last_err = e.to_string();
+                std::thread::sleep(Duration::from_millis(150));
+            }
+        }
+    }
+    let _ = std::fs::remove_file(&tmp);
+    Err(format!("не удалось заменить {name}: {last_err}"))
+}
+
+/// Скачивает гео-файлы Xray (geoip.dat, geosite.dat) и правила sing-box (.srs)
+/// в пользовательские папки. Каждый файл скачивается независимо.
+#[tauri::command]
+pub async fn geo_update(app: AppHandle) -> Result<GeoUpdateResult, String> {
+    let dl = reqwest::Client::builder()
+        .no_proxy()
+        .user_agent(GEO_USER_AGENT)
+        .connect_timeout(Duration::from_secs(20))
+        .timeout(Duration::from_secs(180))
+        .redirect(reqwest::redirect::Policy::limited(10))
+        .build()
+        .map_err(|e| format!("HTTP-клиент: {e}"))?;
+
+    let geo_dir = paths::user_geo_dir();
+    let rules_dir = paths::user_rules_dir();
+    let assets = [
+        GeoAsset {
+            name: "geoip.dat",
+            url: "https://github.com/Loyalsoldier/v2ray-rules-dat/releases/latest/download/geoip.dat",
+            dir: geo_dir.clone(),
+            min_size: GEO_MIN_DAT,
+            max_size: GEO_MAX_DAT_IP,
+        },
+        GeoAsset {
+            name: "geosite.dat",
+            url: "https://github.com/Loyalsoldier/v2ray-rules-dat/releases/latest/download/geosite.dat",
+            dir: geo_dir,
+            min_size: GEO_MIN_DAT,
+            max_size: GEO_MAX_DAT_SITE,
+        },
+        GeoAsset {
+            name: "geoip-ru.srs",
+            url: "https://raw.githubusercontent.com/SagerNet/sing-geoip/rule-set/geoip-ru.srs",
+            dir: rules_dir.clone(),
+            min_size: GEO_MIN_SRS,
+            max_size: GEO_MAX_SRS,
+        },
+        GeoAsset {
+            name: "geosite-category-ru.srs",
+            url: "https://raw.githubusercontent.com/SagerNet/sing-geosite/rule-set/geosite-category-ru.srs",
+            dir: rules_dir.clone(),
+            min_size: GEO_MIN_SRS,
+            max_size: GEO_MAX_SRS,
+        },
+        GeoAsset {
+            name: "geosite-category-ads-all.srs",
+            url: "https://raw.githubusercontent.com/SagerNet/sing-geosite/rule-set/geosite-category-ads-all.srs",
+            dir: rules_dir,
+            min_size: GEO_MIN_SRS,
+            max_size: GEO_MAX_SRS,
+        },
+    ];
+
+    let mut updated: Vec<String> = Vec::new();
+    let mut failed: Vec<String> = Vec::new();
+    let mut first_error: Option<String> = None;
+
+    for asset in &assets {
+        let downloaded = download_geo_asset(&dl, asset).await;
+        let result = match downloaded {
+            Ok(bytes) => {
+                let dir = asset.dir.clone();
+                let name = asset.name.to_string();
+                tauri::async_runtime::spawn_blocking(move || {
+                    install_geo_file(&dir, &name, &bytes)
+                })
+                .await
+                .unwrap_or_else(|e| Err(format!("ошибка установки: {e}")))
+            }
+            Err(e) => Err(e),
+        };
+        match result {
+            Ok(()) => updated.push(asset.name.to_string()),
+            Err(e) => {
+                eprintln!("[geo] {}: {e}", asset.name);
+                if first_error.is_none() {
+                    first_error = Some(format!("{}: {e}", asset.name));
+                }
+                failed.push(asset.name.to_string());
+            }
+        }
+    }
+
+    if updated.is_empty() {
+        return Err(format!(
+            "Не удалось скачать гео-файлы ({})",
+            first_error.unwrap_or_else(|| "неизвестная ошибка".to_string())
+        ));
+    }
+
+    let status = read_status(&app);
+    Ok(GeoUpdateResult {
+        ok: !updated.is_empty(),
+        updated,
+        failed,
+        updated_at: Some(now_ms()),
         status,
     })
 }

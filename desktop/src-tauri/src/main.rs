@@ -269,6 +269,67 @@ fn copy_text(text: String) -> Result<(), String> {
     clipboard_set(&text)
 }
 
+/// Чтение текста из системного буфера обмена (Windows, CF_UNICODETEXT).
+#[cfg(windows)]
+fn clipboard_get() -> Result<String, String> {
+    use std::ffi::OsString;
+    use std::os::windows::ffi::OsStringExt;
+
+    #[link(name = "user32")]
+    extern "system" {
+        fn OpenClipboard(hwnd: *mut core::ffi::c_void) -> i32;
+        fn CloseClipboard() -> i32;
+        fn IsClipboardFormatAvailable(format: u32) -> i32;
+        fn GetClipboardData(format: u32) -> *mut core::ffi::c_void;
+    }
+    #[link(name = "kernel32")]
+    extern "system" {
+        fn GlobalLock(mem: *mut core::ffi::c_void) -> *mut core::ffi::c_void;
+        fn GlobalUnlock(mem: *mut core::ffi::c_void) -> i32;
+    }
+
+    const CF_UNICODETEXT: u32 = 13;
+
+    unsafe {
+        if OpenClipboard(std::ptr::null_mut()) == 0 {
+            return Err("буфер обмена занят другим приложением".into());
+        }
+        if IsClipboardFormatAvailable(CF_UNICODETEXT) == 0 {
+            CloseClipboard();
+            return Ok(String::new());
+        }
+        let handle = GetClipboardData(CF_UNICODETEXT);
+        if handle.is_null() {
+            CloseClipboard();
+            return Ok(String::new());
+        }
+        let ptr = GlobalLock(handle) as *const u16;
+        if ptr.is_null() {
+            CloseClipboard();
+            return Err("недостаточно памяти".into());
+        }
+        let mut len = 0usize;
+        while *ptr.add(len) != 0 {
+            len += 1;
+        }
+        let slice = std::slice::from_raw_parts(ptr, len);
+        let text = OsString::from_wide(slice).to_string_lossy().into_owned();
+        GlobalUnlock(handle);
+        CloseClipboard();
+        Ok(text)
+    }
+}
+
+#[cfg(not(windows))]
+fn clipboard_get() -> Result<String, String> {
+    Err("буфер обмена доступен только в Windows".into())
+}
+
+#[tauri::command]
+fn paste_text() -> Result<String, String> {
+    clipboard_get()
+}
+
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct ProbeTarget {
@@ -551,6 +612,7 @@ fn main() {
             restart_elevated,
             net_probe,
             copy_text,
+            paste_text,
             update_check,
             update_install,
             net::net_fetch,
@@ -560,7 +622,8 @@ fn main() {
             vpn::vpn_status,
             cores::cores_status,
             cores::cores_check,
-            cores::cores_update
+            cores::cores_update,
+            cores::geo_update
         ])
         .setup(move |app| {
             // Последствия аварийного завершения: вернуть системный прокси.

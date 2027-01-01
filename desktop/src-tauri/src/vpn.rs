@@ -209,12 +209,13 @@ fn resolve_core(app: &AppHandle, core: &str) -> Option<(PathBuf, PathBuf, PathBu
         .unwrap_or_else(|| bundled_dir.clone());
     let asset_dir = if core == "xray" {
         let has_geo = |d: &Path| d.join("geoip.dat").is_file() && d.join("geosite.dat").is_file();
-        if has_geo(&exe_dir) {
+        let user_geo = paths::user_geo_dir();
+        if has_geo(&user_geo) {
+            user_geo
+        } else if has_geo(&exe_dir) {
             exe_dir.clone()
-        } else if has_geo(&bundled_dir) {
-            bundled_dir.clone()
         } else {
-            exe_dir.clone()
+            bundled_dir.clone()
         }
     } else {
         bundled_dir.clone()

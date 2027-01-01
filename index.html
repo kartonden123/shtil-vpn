@@ -75,12 +75,14 @@
       </header>
 
       <div class="servers-scroll" id="serversScroll">
+        <nav class="sub-strip" id="subStrip" aria-label="Список подписок" hidden></nav>
+
         <section class="bundle" id="bundle" aria-labelledby="bundleTitle">
           <header class="bundle-head">
             <button class="bundle-toggle" id="bundleToggle" type="button" aria-expanded="true" aria-controls="bundleBody" aria-label="Свернуть подписку">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
             </button>
-            <strong class="bundle-title" id="bundleTitle">Подписка не добавлена</strong>
+            <strong class="bundle-title" id="bundleTitle">Подписка</strong>
             <div class="bundle-actions">
               <button class="bundle-icon" id="subRefreshBtn" type="button" aria-label="Обновить подписку" title="Обновить подписку">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19.5 12a7.5 7.5 0 0 1-12.8 5.3"/><path d="M4.5 12a7.5 7.5 0 0 1 12.8-5.3"/><path d="M17.5 3.2v3.7h-3.7"/><path d="M6.5 20.8v-3.7h3.7"/></svg>
@@ -109,22 +111,10 @@
             <p class="sub-usage-note" id="bundleUsageNote" hidden></p>
 
             <div class="bundle-details" id="bundleDetails" hidden></div>
-
-            <div class="bundle-cta" id="bundleCta" hidden>
-              <p class="bundle-empty-text">Подписка не добавлена. Добавьте ссылку на подписку или вставьте список ссылок.</p>
-              <div class="bundle-cta-actions">
-                <button class="btn-primary" type="button" data-action="open-add-sub">Добавить подписку</button>
-                <button class="btn-ghost" type="button" data-nav="subscriptions">Управление подписками</button>
-              </div>
-            </div>
           </div>
         </section>
 
         <div class="server-list" id="locList" role="listbox" aria-label="Серверы"></div>
-        <div class="loc-empty" id="locNoSub" hidden>
-          <p>Добавьте подписку, чтобы увидеть серверы</p>
-          <button class="btn-primary" type="button" data-action="open-add-sub">Добавить подписку</button>
-        </div>
         <p class="loc-empty" id="locEmpty" hidden>Ничего не найдено. Попробуйте другой запрос.</p>
       </div>
     </section>
@@ -164,7 +154,7 @@
           </svg>
           <i class="dial-halo" aria-hidden="true"></i>
           <i class="dial-rim" aria-hidden="true"></i>
-          <button class="dial" id="connectBtn" type="button" aria-pressed="false" aria-label="Включить VPN">
+          <button class="dial vx-glow" id="connectBtn" type="button" aria-pressed="false" aria-label="Включить VPN">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true">
               <path d="M12 3.2v8.4"/><path d="M6.5 6.4a8.2 8.2 0 1 0 11 0"/>
             </svg>
@@ -212,7 +202,12 @@
   </div>
 
   <div class="popover" id="popover" role="menu" hidden></div>
-  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+  <div class="toast" id="toast" role="status" aria-live="polite">
+    <span class="toast-icon" aria-hidden="true">
+      <svg viewBox="0 0 24 24"><path d="M15.795 8.342l-5.909 9.545a1 1 0 0 1-1.628 0l-3.182-4.909a1 1 0 0 1 1.629-1.165l2.556 3.953L14.165 7.51a1 1 0 0 1 1.63 1.165z"/></svg>
+    </span>
+    <span class="toast-text" id="toastText"></span>
+  </div>
 
   <!-- Модальное окно добавления подписки -->
   <div class="modal-backdrop" id="subModal" hidden>
@@ -271,7 +266,36 @@
     </section>
   </div>
 
+  <!-- QR-код: qrcode-generator (Kazuhiko Arase, MIT) — vendor/qrcode/qrcode.js -->
+  <div class="modal-backdrop" id="qrModal" hidden>
+    <section class="modal modal--qr" role="dialog" aria-modal="true" aria-labelledby="qrTitle">
+      <header class="modal-head">
+        <h2 class="modal-title" id="qrTitle">QR-код</h2>
+        <button class="icon-btn" type="button" data-close-qr aria-label="Закрыть" title="Закрыть">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>
+        </button>
+      </header>
+      <div class="modal-body">
+        <div class="tabs" id="qrTabs" role="tablist" aria-label="Что показать в QR-коде">
+          <button class="tab is-active" type="button" role="tab" id="qrTabSub" aria-selected="true" data-qr-kind="sub">Подписка</button>
+          <button class="tab" type="button" role="tab" id="qrTabServer" aria-selected="false" data-qr-kind="server">Сервер</button>
+        </div>
+        <div class="qr-box">
+          <div class="qr-canvas" id="qrCanvas" role="img" aria-label="QR-код"></div>
+          <div class="qr-scan" aria-hidden="true"></div>
+        </div>
+        <p class="field-hint" id="qrHint"></p>
+        <p class="modal-error" id="qrError" role="alert" hidden></p>
+      </div>
+      <footer class="modal-foot">
+        <button class="btn-ghost" type="button" id="qrCopy">Скопировать ссылку</button>
+        <button class="btn-primary" type="button" data-close-qr>Готово</button>
+      </footer>
+    </section>
+  </div>
+
   <script src="vendor/dither/dither-bg.js"></script>
+  <script src="vendor/qrcode/qrcode.js"></script>
   <script src="happ-keys.js"></script>
   <script src="happ-crypto.js"></script>
   <script src="engines.js"></script>

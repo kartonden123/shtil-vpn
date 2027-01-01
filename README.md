@@ -7,8 +7,10 @@
 - протоколы: `vless://`, `vmess://`, `trojan://`, `ss://`, `socks://`/`socks5://` (Xray и sing-box), `hysteria2://` (включая `auth`, `port`, `mportHopInt`), `tuic://` (sing-box);
 - подписки без единого распознанного сервера не сохраняются (пустых подписок в списке нет);
 - реальные ядра: встроенные Xray-core и sing-box, обновление с GitHub Releases (вручную и автоматически);
-- режимы: системный прокси Windows без прав администратора (Xray / sing-box) и TUN через sing-box (нужны права администратора);
-- маршрутизация: обход локальных сетей, обход РФ, блокировка рекламы (встроенные `geoip.dat`/`geosite.dat` и `.srs`-правила);
+- режимы: системный прокси Windows без прав администратора (Xray / sing-box) и **STL** — туннель TUN через sing-box (нужны права администратора): полный конус NAT (`endpoint_independent_nat`), удержание UDP-ассоциаций 2 минуты, `prefer_ipv4` и локальный DNS для российских доменов — меньше задержки в играх и голосе Discord;
+- маршрутизация: обход локальных сетей, обход РФ, блокировка рекламы (встроенные `geoip.dat`/`geosite.dat` и `.srs`-правила); кнопка «Скачать/Обновить гео-файлы» в настройках и авто-загрузка при их отсутствии — свежие Loyalsoldier v2ray-rules-dat и SagerNet rule-set в `%LOCALAPPDATA%\ru.shtil.vpn\geo` и `rules` (имеют приоритет над встроенными);
+- меню «⋮»: «Добавить подписку», «Вставить из буфера обмена» (нативный `paste_text` + `navigator.clipboard`), «QR-код» активной подписки или выбранного сервера (офлайн-генератор `qrcode-generator`, копирование ссылки);
+- лента подписок над карточкой активной подписки для быстрого переключения; анимации появления страниц, серверов, поповеров, модалок, QR и тостов; эффект свечения кнопок и диала (Dotmira `glow-button`, `toast`-карточка);
 - проверка внешнего IP через туннель, TCP-замер задержки до узлов;
 - один экземпляр приложения, трей, сворачивание в трей, автозапуск, хранение состояния в `%APPDATA%\ru.shtil.vpn\state.json`;
 - автообновление приложения: `tauri-plugin-updater` + GitHub Releases (`latest.json`) + подпись minisign;
@@ -20,7 +22,7 @@
 index.html, styles.css, app.js   интерфейс (открывается и как обычная веб-страница)
 engines.js                       парсер ссылок/подписок и генератор конфигов Xray / sing-box
 happ-crypto.js, happ-keys.js     локальная расшифровка ссылок Happ (crypt…crypt5), ключи
-fonts/, vendor/                  шрифты и сборка фона Dotmira (dither-bg.js, dither.css)
+fonts/, vendor/                  шрифты, фон Dotmira (vendor/dither, vendor/dotmira) и QR-энкодер (vendor/qrcode)
 desktop/                         настольная оболочка Tauri
   scripts/sync-renderer.mjs      копирует веб-часть в desktop/renderer перед сборкой
   scripts/prepare-cores.mjs      скачивает ядра и правила в src-tauri/resources перед сборкой
@@ -57,6 +59,8 @@ npm run build
 
 - `%APPDATA%\ru.shtil.vpn\state.json` — состояние интерфейса (подписки, серверы, настройки);
 - `%LOCALAPPDATA%\ru.shtil.vpn\cores\` — обновлённые пользовательские ядра (имеют приоритет над встроенными);
+- `%LOCALAPPDATA%\ru.shtil.vpn\geo\` — скачанные `geoip.dat` и `geosite.dat` для Xray (приоритет над встроенными);
+- `%LOCALAPPDATA%\ru.shtil.vpn\rules\` — скачанные `.srs`-правила (`geoip-ru`, `geosite-category-ru`, `geosite-category-ads-all`) для sing-box;
 - `%LOCALAPPDATA%\ru.shtil.vpn\run\` — временный конфиг запущенного ядра и резервная копия системного прокси;
 - `%LOCALAPPDATA%\ru.shtil.vpn\logs\` — логи ядер (`xray.log`, `singbox.log`).
 
@@ -65,7 +69,7 @@ npm run build
 ## Автообновления
 
 1. Поднимите версию в `desktop/src-tauri/Cargo.toml`, `desktop/src-tauri/tauri.conf.json` и `desktop/package.json`.
-2. Закоммитьте и поставьте тег: `git tag v2.2.0 && git push origin v2.2.0`.
+2. Закоммитьте и поставьте тег: `git tag v2.3.0 && git push origin v2.3.0`.
 3. GitHub Actions (`.github/workflows/release.yml`) скачает ядра, соберёт установщик, подпишет его ключом из секрета `TAURI_SIGNING_PRIVATE_KEY` и создаст релиз с `latest.json`.
 4. Установленная версия приложения увидит обновление в «О приложении» → «Проверить обновления» → «Установить и перезапустить».
 
@@ -78,7 +82,10 @@ npm run build
 - Xray-core — MPL-2.0 (встроен в установщик);
 - sing-box — GPL-3.0 (встроен в установщик);
 - Wintun — GPL-2.0 с исключением для распространения (встроен в установщик);
-- гео-базы Xray и правила sing-box (`geoip-ru.srs` и др.) — из репозиториев SagerNet;
+- гео-базы Xray (`geoip.dat`, `geosite.dat`) — Loyalsoldier/v2ray-rules-dat (MIT/GPL, см. репозиторий); правила sing-box (`geoip-ru.srs`, `geosite-category-ru.srs`, `geosite-category-ads-all.srs`) — SagerNet/sing-geoip и SagerNet/sing-geosite;
 - фон: Magic UI Dither, MIT — см. `vendor/dotmira/meta.json` и `vendor/dither/README.md`;
+- QR-код: qrcode-generator 1.4.4 © Kazuhiko Arase, MIT — `vendor/qrcode/qrcode.js`, `vendor/qrcode/README.md`;
+- эффект свечения кнопок: Dotmira `glow-button`, MIT (адаптирован в `styles.css`, `app.js`);
+- тост-уведомление: «Dark Toast Message With Check Icon» © PriyanshuGupta28, MIT (адаптировано в `styles.css`, `index.html`);
 - расшифровка ссылок Happ (`happ-crypto.js`, `happ-keys.js`) — по открытой реализации Happwner (github.com/Omegaplexx/Happwner);
 - остальной код — © Штиль.

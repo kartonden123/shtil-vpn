@@ -90,7 +90,7 @@
   }
 
   const coreLabel = (key) => (key === 'singbox' ? 'sing-box' : 'Xray');
-  const modeLabel = (mode) => (mode === 'tun' ? 'TUN' : 'Прокси');
+  const modeLabel = (mode) => (mode === 'tun' ? 'STL' : 'Прокси');
 
   function subAutoLabel(v) {
     switch (Number(v)) {
@@ -160,8 +160,8 @@
     probeAllBtn: $('probeAllBtn'),
     srvMoreBtn: $('srvMoreBtn'),
     locList: $('locList'),
-    locNoSub: $('locNoSub'),
     locEmpty: $('locEmpty'),
+    subStrip: $('subStrip'),
     bundle: $('bundle'),
     bundleToggle: $('bundleToggle'),
     bundleTitle: $('bundleTitle'),
@@ -173,7 +173,6 @@
     bundleExpiry: $('bundleExpiry'),
     bundleUsageNote: $('bundleUsageNote'),
     bundleDetails: $('bundleDetails'),
-    bundleCta: $('bundleCta'),
     subRefreshBtn: $('subRefreshBtn'),
     subMenuBtn: $('subMenuBtn'),
     servers: document.querySelector('.servers'),
@@ -187,6 +186,15 @@
     pageBody: $('pageBody'),
     popover: $('popover'),
     toast: $('toast'),
+    toastText: $('toastText'),
+    qrModal: $('qrModal'),
+    qrTabs: $('qrTabs'),
+    qrTabSub: $('qrTabSub'),
+    qrTabServer: $('qrTabServer'),
+    qrCanvas: $('qrCanvas'),
+    qrHint: $('qrHint'),
+    qrError: $('qrError'),
+    qrCopy: $('qrCopy'),
     subModal: $('subModal'),
     subTabUrl: $('subTabUrl'),
     subTabLinks: $('subTabLinks'),
@@ -262,9 +270,16 @@
     coreAutoRunning: false,
     autoLastCoreAttempt: 0,
     refreshing: new Set(),
+    geoUpdating: false,
+    geoAutoTried: false,
     openPageName: null,
     pop: null,
     toastTimer: 0,
+    srvSig: '',
+    srvIdsKey: '',
+    qrKind: 'sub',
+    qrKindAuto: false,
+    qrText: '',
     subModalSubmitting: false,
     subTab: 'url',
     timersStarted: false,
@@ -554,7 +569,10 @@
 
   function showToast(message, force) {
     if (!state.settings.toasts && !force) return;
-    els.toast.textContent = String(message == null ? '' : message);
+    els.toastText.textContent = String(message == null ? '' : message);
+    els.toast.classList.remove('is-visible');
+    // Перезапуск анимации появления, даже если прошлый тост ещё виден.
+    void els.toast.offsetWidth;
     els.toast.classList.add('is-visible');
     clearTimeout(rt.toastTimer);
     rt.toastTimer = setTimeout(() => els.toast.classList.remove('is-visible'), 2800);
@@ -595,20 +613,41 @@
     els.bundleToggle.setAttribute('aria-label', state.bundleCollapsed ? 'Развернуть подписку' : 'Свернуть подписку');
   }
 
+  function renderSubStrip() {
+    const subs = state.subscriptions;
+    if (!els.subStrip) return;
+    if (subs.length < 2) {
+      els.subStrip.hidden = true;
+      els.subStrip.innerHTML = '';
+      return;
+    }
+    els.subStrip.hidden = false;
+    els.subStrip.innerHTML = subs.map((sub) => {
+      const active = sub.id === state.activeSubId;
+      const sid = esc(sub.id);
+      return `<button class="sub-chip${active ? ' is-active' : ''}" type="button" data-action="sub-activate" data-sub-id="${sid}"${active ? ' aria-current="true"' : ''} title="${esc(sub.name)}">` +
+        `<span class="sub-chip-dot" aria-hidden="true"></span>` +
+        `<span class="sub-chip-name">${esc(sub.name)}</span>` +
+        `<span class="sub-chip-count">${esc(String(sub.count))}</span>` +
+        '</button>';
+    }).join('');
+  }
+
   function renderBundle() {
     const sub = activeSub();
     if (!sub) {
-      els.bundleTitle.textContent = 'Подписка не добавлена';
-      els.bundleSub.textContent = 'Добавьте ссылку на подписку';
+      // Без активной подписки карточка подписки не показывается — никаких блоков-подсказок.
+      els.bundle.hidden = true;
+      els.bundleTitle.textContent = 'Подписка';
+      els.bundleSub.textContent = '';
       els.bundleBarRow.hidden = true;
       els.bundleUsageNote.hidden = true;
       els.bundleDetails.hidden = true;
       els.bundleDetails.innerHTML = '';
-      els.bundleCta.hidden = false;
       return;
     }
 
-    els.bundleCta.hidden = true;
+    els.bundle.hidden = false;
     els.bundleTitle.textContent = sub.name;
     const hours = Number(state.settings.subAutoUpdate) || 0;
     const auto = hours > 0 ? `Автообновление — ${hours} ч.` : 'Автообновление выключено';
@@ -693,8 +732,9 @@
     if (!sub) {
       els.locList.hidden = true;
       els.locList.innerHTML = '';
-      els.locNoSub.hidden = false;
       els.locEmpty.hidden = true;
+      rt.srvSig = '';
+      rt.srvIdsKey = '';
       return;
     }
     const entry = state.subServers[sub.id] || { servers: [], selectedId: null };
@@ -702,8 +742,9 @@
     if (!servers.length) {
       els.locList.hidden = true;
       els.locList.innerHTML = '';
-      els.locNoSub.hidden = false;
       els.locEmpty.hidden = true;
+      rt.srvSig = '';
+      rt.srvIdsKey = '';
       return;
     }
 
@@ -711,8 +752,9 @@
     if (!rows.length) {
       els.locList.hidden = true;
       els.locList.innerHTML = '';
-      els.locNoSub.hidden = true;
       els.locEmpty.hidden = false;
+      rt.srvSig = '';
+      rt.srvIdsKey = '';
       return;
     }
 
@@ -720,17 +762,34 @@
       ? entry.selectedId
       : (servers[0] ? servers[0].id : null);
 
-    els.locNoSub.hidden = true;
     els.locEmpty.hidden = true;
     els.locList.hidden = false;
-    els.locList.innerHTML = rows.map((r) => {
+
+    const idsKey = `${sub.id}|${rows.map((r) => r.server.id).join(',')}`;
+    const sig = `${idsKey}|${selId}|${rows.map((r) => (r.ping != null ? r.ping : '')).join(',')}`;
+    if (sig === rt.srvSig) return;
+    const animate = idsKey !== rt.srvIdsKey;
+    rt.srvSig = sig;
+    rt.srvIdsKey = idsKey;
+
+    els.locList.innerHTML = rows.map((r, i) => {
       const active = r.server.id === selId;
-      return `<button class="srv${active ? ' is-active' : ''}" type="button" role="option" aria-selected="${active}" data-srv-id="${esc(r.server.id)}">` +
+      return `<button class="srv${active ? ' is-active' : ''}" type="button" role="option" aria-selected="${active}" data-srv-id="${esc(r.server.id)}" style="--i:${i}">` +
         `<span class="srv-badge" aria-hidden="true">${esc(r.view.code)}</span>` +
         `<span class="srv-text"><strong>${esc(r.view.displayName)}</strong><span>${esc(r.view.host)}:${esc(String(r.view.port))} · ${esc(r.view.protocolLabel)}</span></span>` +
         `<span class="srv-ping">${r.ping != null ? `${r.ping} мс` : '—'}</span>` +
         '</button>';
     }).join('');
+
+    if (animate) {
+      els.locList.classList.remove('is-enter');
+      void els.locList.offsetWidth;
+      els.locList.classList.add('is-enter');
+      clearTimeout(rt.srvAnimTimer);
+      rt.srvAnimTimer = setTimeout(() => {
+        if (els.locList) els.locList.classList.remove('is-enter');
+      }, 700);
+    }
   }
 
   function selectServer(id) {
@@ -944,6 +1003,7 @@
   }
 
   function renderAll() {
+    renderSubStrip();
     renderBundle();
     applyBundleCollapsed();
     renderServers();
@@ -978,7 +1038,7 @@
       return;
     }
     if (mode === 'tun' && !rt.appInfo.admin) {
-      showToast('TUN-режим требует прав администратора. Включите его в Настройках или перезапустите приложение от имени администратора.');
+      showToast('STL (TUN) требует прав администратора. Включите его в Настройках или перезапустите приложение от имени администратора.');
       return;
     }
 
@@ -1188,7 +1248,7 @@
   function setMode(mode) {
     if (mode !== 'proxy' && mode !== 'tun') return;
     if (mode === 'tun' && !rt.appInfo.admin) {
-      showToast('TUN-режим требует прав администратора. Перезапустите приложение от имени администратора.');
+      showToast('STL (TUN) требует прав администратора. Перезапустите приложение от имени администратора.');
       return;
     }
     if (state.settings.mode === mode) return;
@@ -1204,7 +1264,7 @@
     if (rt.status === 'connected' || rt.status === 'connecting') {
       reconnect('режим изменён');
     } else if (switchedCore) {
-      showToast('Для TUN выбрано ядро sing-box');
+      showToast('Для STL выбрано ядро sing-box');
     } else {
       showToast(`Режим: ${modeLabel(mode)}`);
     }
@@ -1249,17 +1309,25 @@
       popItem('sort:protocol', 'По протоколу', { checked: sort === 'protocol' });
   }
 
+  function subSourceItems() {
+    return popItem('open-add-sub', 'Добавить подписку') +
+      popItem('paste-clipboard', 'Вставить из буфера обмена') +
+      popItem('open-qr', 'QR-код') +
+      '<div class="pop-sep" role="separator"></div>';
+  }
+
   const POPOVERS = {
     servers() {
-      return popItem('probe-all', 'Проверить все серверы') +
+      return subSourceItems() +
+        popItem('probe-all', 'Проверить все серверы') +
         popItem('reset-pings', 'Сбросить замеры') +
         '<div class="pop-sep" role="separator"></div>' +
         sortPopItems();
     },
     bundle() {
-      return popItem('open-add-sub', 'Добавить подписку') +
-        popItem('page:subscriptions', 'Управление подписками') +
+      return subSourceItems() +
         popItem('refresh-sub', 'Обновить подписку') +
+        popItem('page:subscriptions', 'Управление подписками') +
         popItem('page:history', 'История') +
         '<div class="pop-sep" role="separator"></div>' +
         sortPopItems();
@@ -1274,7 +1342,7 @@
         '<div class="pop-sep" role="separator"></div>' +
         '<div class="pop-label">Режим</div>' +
         popItem('mode:proxy', 'Прокси', { checked: mode === 'proxy' }) +
-        popItem('mode:tun', 'TUN', { checked: mode === 'tun', disabled: !admin, hint: !admin ? 'нужен админ' : '' });
+        popItem('mode:tun', 'STL · TUN-туннель', { checked: mode === 'tun', disabled: !admin, hint: !admin ? 'нужен админ' : 'игры' });
     },
   };
 
@@ -1308,6 +1376,9 @@
     if (!builder) return;
     els.popover.innerHTML = builder();
     els.popover.hidden = false;
+    Array.from(els.popover.children).forEach((child, i) => {
+      child.style.setProperty('--i', String(i));
+    });
     rt.pop = { anchor, name };
     anchor.setAttribute('aria-expanded', 'true');
     positionPopover(anchor);
@@ -1341,6 +1412,8 @@
     if (action === 'reset-pings') { resetPings(); return; }
     if (action === 'refresh-sub') { refreshActiveSub(); return; }
     if (action === 'open-add-sub') { openSubModal(); return; }
+    if (action === 'paste-clipboard') { pasteFromClipboard(); return; }
+    if (action === 'open-qr') { openQrModal(); return; }
   }
 
   /* ============================================================
@@ -1544,15 +1617,20 @@
       `<button class="seg-btn${core === 'singbox' ? ' is-active' : ''}" type="button" data-set-core="singbox" aria-pressed="${core === 'singbox'}"${busy ? ' disabled' : ''}>sing-box</button>`;
     const segMode =
       `<button class="seg-btn${mode === 'proxy' ? ' is-active' : ''}" type="button" data-set-mode="proxy" aria-pressed="${mode === 'proxy'}"${busy ? ' disabled' : ''}>Прокси</button>` +
-      `<button class="seg-btn${mode === 'tun' ? ' is-active' : ''}" type="button" data-set-mode="tun" aria-pressed="${mode === 'tun'}"${(!admin || busy) ? ' disabled' : ''}>TUN</button>`;
+      `<button class="seg-btn${mode === 'tun' ? ' is-active' : ''}" type="button" data-set-mode="tun" aria-pressed="${mode === 'tun'}" aria-label="STL — туннель TUN" title="STL: весь трафик Windows через sing-box"${(!admin || busy) ? ' disabled' : ''}>STL</button>`;
 
     const autoOpts = [[0, 'выключено'], [1, 'каждый час'], [6, 'каждые 6 часов'], [12, 'каждые 12 часов'], [24, 'раз в сутки']]
       .map(([v, label]) => `<option value="${v}"${Number(s.subAutoUpdate) === v ? ' selected' : ''}>${label}</option>`)
       .join('');
 
-    const rulesKnown = !!rt.coresStatus;
-    const rulesOk = !!(rulesKnown && rt.coresStatus.rules && rt.coresStatus.rules.available);
-    const rulesText = !rulesKnown ? '—' : (rulesOk ? 'встроены' : 'не найдены');
+    const rules = rulesInfo();
+    const rulesPill = rules.source === 'user'
+      ? '<span class="pill pill--ok">скачанные</span>'
+      : (rules.ok ? '<span class="pill pill--ok">встроенные</span>' : '<span class="pill pill--muted">не найдены</span>');
+    const rulesUpdated = rules.updated ? ` · обновлены ${fmtDateTime(new Date(rules.updated).toISOString())}` : '';
+    const rulesHint = rules.known
+      ? `geoip.dat, geosite.dat и .srs для Xray и sing-box${rulesUpdated}`
+      : 'geoip.dat, geosite.dat и .srs для Xray и sing-box';
     const adminControl = admin
       ? '<span class="pill pill--ok">есть</span>'
       : `<div class="set-row-actions"><span class="pill pill--muted">нет</span><button class="btn-ghost" type="button" data-action="elevate">Перезапустить от имени администратора</button></div>`;
@@ -1565,10 +1643,10 @@
           <div class="seg" role="group" aria-label="Ядро">${segCore}</div>
         </div>
         <div class="set-row set-row--seg">
-          <div class="set-info"><strong>Режим</strong><span>${mode === 'tun' ? 'Весь трафик Windows через sing-box' : 'Системный прокси для приложений'}${admin ? '' : '<br><span class="warn">TUN требует прав администратора</span>'}</span></div>
+          <div class="set-info"><strong>Режим</strong><span>${mode === 'tun' ? 'STL: весь трафик Windows через sing-box с полным конусом NAT — для игр и Discord' : 'Системный прокси для приложений'}${admin || mode === 'tun' ? '' : '<br><span class="warn">STL требует прав администратора</span>'}</span></div>
           <div class="seg" role="group" aria-label="Режим">${segMode}</div>
         </div>
-        <p class="set-note">Системный прокси 127.0.0.1:20809 — весь трафик приложений идёт через выбранное ядро без прав администратора. TUN направляет весь трафик Windows через sing-box и требует прав администратора.</p>
+        <p class="set-note">Системный прокси 127.0.0.1:20809 — весь трафик приложений идёт через выбранное ядро без прав администратора. STL (TUN-туннель sing-box) направляет весь трафик Windows, включая игры и голос Discord, через один туннель с полным конусом NAT и требует прав администратора.</p>
         <div class="set-row">
           <div class="set-info"><strong>Обход локальных сетей</strong><span>Не отправлять трафик в VPN к локальным сетям (192.168.x, 10.x, 127.x)</span></div>
           ${switchHtml('routing.bypassLan', !!s.routing.bypassLan, 'Обход локальных сетей')}
@@ -1609,12 +1687,12 @@
         </div>
         ${renderCoreRow('xray')}
         ${renderCoreRow('singbox')}
-        <div class="set-row">
-          <div class="set-info"><strong>Правила маршрутизации</strong><span>Наборы geosite и geoip для обхода и блокировки</span></div>
-          <span class="pill ${rulesOk ? 'pill--ok' : 'pill--muted'}">${rulesText}</span>
+        <div class="set-row set-row--wrap">
+          <div class="set-info"><strong>Правила маршрутизации</strong><span>${esc(rulesHint)}</span></div>
+          <div class="set-row-actions">${rulesPill}<button class="btn-ghost" type="button" data-action="geo-update"${rt.geoUpdating ? ' disabled' : ''}>${rt.geoUpdating ? 'Загрузка…' : (rules.source === 'user' ? 'Обновить гео-файлы' : 'Скачать гео-файлы')}</button></div>
         </div>
         <div class="set-row set-row--wrap">
-          <div class="set-info"><strong>Права администратора</strong><span>Нужны для TUN-режима и изменения системных настроек</span></div>
+          <div class="set-info"><strong>Права администратора</strong><span>Нужны для STL-режима (TUN) и изменения системных настроек</span></div>
           ${adminControl}
         </div>
       </section>
@@ -1840,9 +1918,22 @@
     return `Xray ${coreVersion('xray') || '—'} · sing-box ${coreVersion('singbox') || '—'}`;
   }
 
+  function rulesInfo() {
+    const r = rt.coresStatus && rt.coresStatus.rules ? rt.coresStatus.rules : null;
+    if (!r) return { known: false, ok: false, source: '', updated: 0, label: '—' };
+    const source = r.source === 'user' ? 'user' : (r.available ? 'bundled' : '');
+    const updated = Number(r.updatedAt) > 0 ? Math.round(Number(r.updatedAt)) : 0;
+    let label = 'не найдены';
+    if (r.available) {
+      if (source === 'user') label = updated ? `скачанные · ${fmtDateTime(new Date(updated).toISOString())}` : 'скачанные';
+      else label = 'встроенные';
+    }
+    return { known: true, ok: !!r.available, source, updated, label };
+  }
+
   function rulesText() {
-    if (!rt.coresStatus) return 'не найдены';
-    return rt.coresStatus.rules && rt.coresStatus.rules.available ? 'встроены' : 'не найдены';
+    const info = rulesInfo();
+    return info.known ? info.label : 'не найдены';
   }
 
   function updaterSummary() {
@@ -2103,6 +2194,156 @@
     showToast(done ? okMessage : 'Не удалось скопировать');
   }
 
+  async function readClipboardText() {
+    const core = Desktop.core();
+    if (core) {
+      try {
+        const text = await core.invoke('paste_text');
+        if (typeof text === 'string' && text.trim()) return text;
+      } catch (e) { /* переходим к браузерному API */ }
+    }
+    try {
+      if (navigator.clipboard && navigator.clipboard.readText) {
+        const text = await navigator.clipboard.readText();
+        if (typeof text === 'string') return text;
+      }
+    } catch (e) { /* нет доступа к буферу */ }
+    return '';
+  }
+
+  async function pasteFromClipboard() {
+    closePopover();
+    const text = String(await readClipboardText()).replace(/\r\n/g, '\n').trim();
+    if (!text) {
+      showToast('Буфер обмена пуст или недоступен');
+      return;
+    }
+    openSubModal();
+    const single = !/\s/.test(text) && /^(?:https?:\/\/|happ:\/\/)/i.test(text);
+    if (single) {
+      setSubTab('url');
+      els.subUrl.value = text;
+    } else {
+      setSubTab('links');
+      els.subLinks.value = text;
+    }
+    if (rt.subModalSubmitting) return;
+    await submitSubModal();
+  }
+
+  /* ============================================================
+     QR-код подписки или сервера (qrcode-generator, MIT)
+     ============================================================ */
+
+  function qrPayload(kind) {
+    if (kind === 'server') {
+      const srv = selectedServer();
+      if (!srv) return { text: '', label: '' };
+      return { text: srv.link, label: E.serverView(srv).displayName };
+    }
+    const sub = activeSub();
+    if (!sub) return { text: '', label: '' };
+    if (sub.kind === 'url') return { text: sub.url, label: sub.name };
+    const content = String(sub.content || '').trim();
+    if (content && content.length <= 1800) return { text: content, label: sub.name };
+    return { text: '', label: sub.name };
+  }
+
+  function qrSvg(text) {
+    const qrFn = typeof qrcode === 'function' ? qrcode : (window.qrcode || null);
+    if (!qrFn) throw new Error('Генератор QR-кода не загружен');
+    let qr = null;
+    for (const level of ['M', 'L']) {
+      try {
+        const q = qrFn(0, level);
+        q.addData(text);
+        q.make();
+        qr = q;
+        break;
+      } catch (e) { qr = null; }
+    }
+    if (!qr) throw new Error('Данные слишком длинные для QR-кода');
+    const n = qr.getModuleCount();
+    const margin = 2;
+    const size = n + margin * 2;
+    let d = '';
+    for (let r = 0; r < n; r += 1) {
+      for (let c = 0; c < n; c += 1) {
+        if (qr.isDark(r, c)) d += `M${c + margin} ${r + margin}h1v1h-1z`;
+      }
+    }
+    if (d.length > 90000) throw new Error('Данные слишком длинные для QR-кода');
+    return `<svg viewBox="0 0 ${size} ${size}" xmlns="http://www.w3.org/2000/svg" shape-rendering="crispEdges" aria-hidden="true">` +
+      `<rect width="${size}" height="${size}" fill="#FFFFFF"/><path d="${d}" fill="#000000"/></svg>`;
+  }
+
+  function syncQrTabs() {
+    const subOk = !!qrPayload('sub').text;
+    const srvOk = !!qrPayload('server').text;
+    if (rt.qrKind === 'sub' && !subOk) rt.qrKind = 'server';
+    if (rt.qrKind === 'server' && !srvOk) rt.qrKind = 'sub';
+    els.qrTabSub.disabled = !subOk;
+    els.qrTabServer.disabled = !srvOk;
+    const isSub = rt.qrKind === 'sub';
+    els.qrTabSub.classList.toggle('is-active', isSub);
+    els.qrTabServer.classList.toggle('is-active', !isSub);
+    els.qrTabSub.setAttribute('aria-selected', String(isSub));
+    els.qrTabServer.setAttribute('aria-selected', String(!isSub));
+  }
+
+  function paintQr() {
+    const payload = qrPayload(rt.qrKind);
+    rt.qrText = payload.text || '';
+    els.qrError.hidden = true;
+    els.qrError.textContent = '';
+    els.qrCopy.disabled = !payload.text;
+    if (!payload.text) {
+      els.qrCanvas.innerHTML = '';
+      els.qrHint.textContent = rt.qrKind === 'sub' ? 'У активной подписки нет ссылки для QR-кода' : 'Сервер не выбран';
+      return;
+    }
+    try {
+      els.qrCanvas.innerHTML = qrSvg(payload.text);
+      els.qrHint.textContent = rt.qrKind === 'sub'
+        ? `Ссылка подписки «${payload.label}» · отсканируйте камерой телефона`
+        : `Ссылка сервера «${payload.label}» · отсканируйте камерой телефона`;
+    } catch (e) {
+      els.qrCanvas.innerHTML = '';
+      els.qrHint.textContent = '';
+      els.qrError.textContent = humanError(e);
+      els.qrError.hidden = false;
+    }
+  }
+
+  function openQrModal() {
+    closePopover();
+    rt.qrKind = 'sub';
+    syncQrTabs();
+    if (!qrPayload('sub').text && !qrPayload('server').text) {
+      showToast('Нет ссылки для QR-кода: сначала добавьте подписку');
+      return;
+    }
+    els.qrModal.hidden = false;
+    syncQrTabs();
+    paintQr();
+    els.qrCopy.focus({ preventScroll: true });
+  }
+
+  function closeQrModal() {
+    if (els.qrModal.hidden) return;
+    els.qrModal.hidden = true;
+    els.qrCanvas.innerHTML = '';
+    rt.qrText = '';
+  }
+
+  function setQrKind(kind) {
+    if (kind !== 'sub' && kind !== 'server') return;
+    if (kind === rt.qrKind) return;
+    rt.qrKind = kind;
+    syncQrTabs();
+    paintQr();
+  }
+
   /* ============================================================
      Модальное окно вопроса / подтверждения
      ============================================================ */
@@ -2328,6 +2569,7 @@
     renderAll();
     if (rt.openPageName) rerenderPage();
     showToast(`${title} · ${sub.count} ${pluralRu(sub.count, 'сервер', 'сервера', 'серверов')}`);
+    maybeAutoGeo();
   }
 
   function subscriptionFailureMessage(text, parsed) {
@@ -2742,6 +2984,56 @@
     }
   }
 
+  /**
+   * Загрузка/обновление гео-файлов (geoip.dat, geosite.dat и .srs) через Rust-команду geo_update.
+   * Скачанные копии сохраняются в %LOCALAPPDATA%\ru.shtil.vpn\geo и \rules и имеют приоритет.
+   */
+  async function updateGeo(opts) {
+    const silent = !!(opts && opts.silent);
+    if (rt.geoUpdating) return false;
+    const core = Desktop.core();
+    if (!core) {
+      if (!silent) showToast('Доступно в настольной версии');
+      return false;
+    }
+    rt.geoUpdating = true;
+    if (rt.openPageName === 'settings') rerenderPage();
+    try {
+      const res = await core.invoke('geo_update');
+      if (res && res.status && typeof res.status === 'object') rt.coresStatus = res.status;
+      const updated = res && Array.isArray(res.updated) ? res.updated : [];
+      const failed = res && Array.isArray(res.failed) ? res.failed : [];
+      if (updated.length) {
+        const tail = failed.length ? ` · не скачано: ${failed.join(', ')}` : '';
+        logHistory('core', 'Гео-файлы обновлены', `${updated.length} ${pluralRu(updated.length, 'файл', 'файла', 'файлов')}${tail}`);
+        persistNow();
+        if (!silent) {
+          showToast(`Гео-файлы обновлены: ${updated.length} ${pluralRu(updated.length, 'файл', 'файла', 'файлов')}${tail}`);
+        }
+        if (rt.openPageName) rerenderPage();
+        return failed.length === 0;
+      }
+      if (!silent) showToast('Гео-файлы не обновлены');
+      return false;
+    } catch (e) {
+      if (!silent) showToast(`Не удалось обновить гео-файлы: ${humanError(e)}`);
+      return false;
+    } finally {
+      rt.geoUpdating = false;
+      updateView();
+      if (rt.openPageName === 'settings') rerenderPage();
+    }
+  }
+
+  function maybeAutoGeo() {
+    if (rt.geoAutoTried || rt.geoUpdating) return;
+    const r = rt.coresStatus && rt.coresStatus.rules;
+    if (!r || r.available) return;
+    rt.geoAutoTried = true;
+    // Правил нет — подтягиваем гео-файлы в фоне, не блокируя интерфейс.
+    setTimeout(() => { updateGeo({ silent: true }); }, 400);
+  }
+
   async function elevate() {
     const core = Desktop.core();
     if (!core) {
@@ -2945,6 +3237,7 @@
       case 'ping-selected': probeSelected(); break;
       case 'cores-check': checkCoresUpdates(); break;
       case 'core-update': updateCore(el && el.dataset ? el.dataset.core : ''); break;
+      case 'geo-update': updateGeo(); break;
       case 'elevate': elevate(); break;
       case 'open-updates':
         if (rt.openPageName !== 'about') openPage('about');
@@ -3018,6 +3311,15 @@
 
       const menu = t.closest('[data-menu]');
       if (menu) { e.preventDefault(); toggleMenu(menu); return; }
+
+      if (t.closest('[data-close-qr]')) { closeQrModal(); return; }
+      if (t === els.qrModal) { closeQrModal(); return; }
+      const qrKindBtn = t.closest('[data-qr-kind]');
+      if (qrKindBtn) { if (!qrKindBtn.disabled) setQrKind(qrKindBtn.dataset.qrKind); return; }
+      if (t.closest('#qrCopy')) {
+        if (rt.qrText) copyText(rt.qrText, 'Ссылка скопирована');
+        return;
+      }
 
       if (t.closest('[data-close-modal]')) { closeSubModal(); return; }
       if (t === els.subModal) { closeSubModal(); return; }
@@ -3113,10 +3415,20 @@
     window.addEventListener('resize', () => closePopover());
     window.addEventListener('scroll', () => { if (rt.pop) closePopover(); }, true);
 
+    // Dotmira glow-button (MIT, Dotmira): световое пятно следует за курсором.
+    document.addEventListener('pointermove', (e) => {
+      const g = e.target instanceof Element ? e.target.closest('.vx-glow, .btn-primary, .ping-btn, .btn-danger') : null;
+      if (!g) return;
+      const r = g.getBoundingClientRect();
+      g.style.setProperty('--vx-x', `${e.clientX - r.left}px`);
+      g.style.setProperty('--vx-y', `${e.clientY - r.top}px`);
+    }, { passive: true });
+
     // Клавиатура: Escape и «/».
     document.addEventListener('keydown', (e) => {
       if (e.key === 'Escape') {
         if (!els.askModal.hidden) { e.preventDefault(); cancelAsk(); return; }
+        if (!els.qrModal.hidden) { e.preventDefault(); closeQrModal(); return; }
         if (!els.subModal.hidden) { e.preventDefault(); closeSubModal(); return; }
         if (rt.pop) { e.preventDefault(); closePopover(true); return; }
         const tag = document.activeElement && document.activeElement.tagName;
@@ -3127,7 +3439,7 @@
         return;
       }
       if (e.key !== '/' || e.ctrlKey || e.metaKey || e.altKey) return;
-      if (!els.askModal.hidden || !els.subModal.hidden || rt.pop) return;
+      if (!els.askModal.hidden || !els.subModal.hidden || !els.qrModal.hidden || rt.pop) return;
       const ae = document.activeElement;
       const tag = ae && ae.tagName;
       if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || (ae && ae.isContentEditable)) return;
@@ -3248,6 +3560,9 @@
 
     renderAll();
     if (rt.openPageName) rerenderPage();
+
+    // Правил маршрутизации нет — пробуем подтянуть гео-файлы (один раз за запуск).
+    if (activeSub()) maybeAutoGeo();
 
     if (rt.status === 'connected') {
       const token = rt.opSeq;
