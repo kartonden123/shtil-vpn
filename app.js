@@ -1,153 +1,121 @@
+/* ============================================================
+   Штиль — VPN-клиент для Windows (Tauri 2).
+   Интерфейс: ванильный JS (IIFE), без сборщика.
+   ============================================================ */
 (() => {
   'use strict';
 
-  /* ============================================================
-     Данные
-     ============================================================ */
-
-  // host/port — реальные узлы для TCP-замера задержки из Rust-бэкенда.
-  const LOCATIONS = [
-    { id: 'nl-ams', code: 'NL', hub: 'AMS', city: 'Амстердам', country: 'Нидерланды', ping: 24, load: 34, ip: '185.24.98.112', speed: 48.2, up: 12.6, host: 'nl.archive.ubuntu.com', port: 80 },
-    { id: 'de-fra', code: 'DE', hub: 'FRA', city: 'Франкфурт', country: 'Германия', ping: 31, load: 41, ip: '185.24.98.131', speed: 46.8, up: 13.2, host: 'de.archive.ubuntu.com', port: 80 },
-    { id: 'fi-hel', code: 'FI', hub: 'HEL', city: 'Хельсинки', country: 'Финляндия', ping: 18, load: 22, ip: '185.24.98.18', speed: 52.4, up: 14.1, host: 'fi.archive.ubuntu.com', port: 80 },
-    { id: 'se-arn', code: 'SE', hub: 'ARN', city: 'Стокгольм', country: 'Швеция', ping: 27, load: 38, ip: '185.24.98.27', speed: 50.1, up: 13.4, host: 'se.archive.ubuntu.com', port: 80 },
-    { id: 'nl-rtm', code: 'NL', hub: 'RTM', city: 'Роттердам', country: 'Нидерланды', ping: 26, load: 27, ip: '185.24.98.126', speed: 49.6, up: 12.9, host: 'nl.archive.ubuntu.com', port: 80 },
-    { id: 'de-ber', code: 'DE', hub: 'BER', city: 'Берлин', country: 'Германия', ping: 35, load: 44, ip: '185.24.98.135', speed: 45.2, up: 12.2, host: 'de.archive.ubuntu.com', port: 80 },
-    { id: 'ch-zrh', code: 'CH', hub: 'ZRH', city: 'Цюрих', country: 'Швейцария', ping: 36, load: 45, ip: '185.24.98.136', speed: 44.7, up: 12.8, host: 'ch.archive.ubuntu.com', port: 80 },
-    { id: 'fr-cdg', code: 'FR', hub: 'CDG', city: 'Париж', country: 'Франция', ping: 39, load: 49, ip: '185.24.98.139', speed: 43.9, up: 12.1, host: 'fr.archive.ubuntu.com', port: 80 },
-    { id: 'gb-lhr', code: 'GB', hub: 'LHR', city: 'Лондон', country: 'Великобритания', ping: 42, load: 57, ip: '185.24.98.142', speed: 42.5, up: 11.9, host: 'gb.archive.ubuntu.com', port: 80 },
-    { id: 'us-jfk', code: 'US', hub: 'JFK', city: 'Нью-Йорк', country: 'США', ping: 94, load: 48, ip: '185.24.98.194', speed: 31.2, up: 8.4, host: 'us.archive.ubuntu.com', port: 80 },
-    { id: 'jp-nrt', code: 'JP', hub: 'NRT', city: 'Токио', country: 'Япония', ping: 112, load: 61, ip: '185.24.98.212', speed: 27.8, up: 7.6, host: 'jp.archive.ubuntu.com', port: 80 },
-    { id: 'us-lax', code: 'US', hub: 'LAX', city: 'Лос-Анджелес', country: 'США', ping: 128, load: 37, ip: '185.24.98.128', speed: 24.6, up: 6.9, host: 'us.archive.ubuntu.com', port: 80 },
-  ];
-  const BASE_PING = Object.fromEntries(LOCATIONS.map((l) => [l.id, l.ping]));
-
-  const PROTOCOLS = [
-    { id: 'vless', label: 'VLESS · Reality', short: 'VLESS / Reality' },
-    { id: 'wg', label: 'WireGuard', short: 'WireGuard' },
-    { id: 'ss', label: 'Shadowsocks', short: 'Shadowsocks' },
-    { id: 'trojan', label: 'Trojan', short: 'Trojan' },
-  ];
-
-  const PLAN = { name: '«Свобода»', limitGb: 100, expires: '31.01.2027', daysLeft: 31, owner: 'Алексей К.', handle: '@alexey.k' };
-  const SUB_ID = 'SHL-7K2M-9Q4A';
-
-  const DEFAULT_UPDATES = [
-    { date: '2026-12-31T17:25:00', title: 'Подписка «Свобода» продлена', note: 'Доступ к 12 локациям открыт до 31.01.2027' },
-    { date: '2026-12-30T10:02:00', title: 'Добавлены локации', note: 'Роттердам (NL) и Лос-Анджелес (US)' },
-    { date: '2026-12-27T21:40:00', title: 'Обновлён профиль VLESS · Reality', note: 'Новый набор SNI для всех узлов' },
-    { date: '2026-12-21T09:15:00', title: 'Тариф «Свобода» активирован', note: 'Лимит трафика — 100 ГБ в месяц' },
-  ];
-
-  const INITIAL = { id: 'nl-ams', connected: true, seconds: 14 * 60 + 32, planUsed: 12.4, lastUpdate: '2026-12-31T17:25:00' };
-  const DEFAULT_SETTINGS = { autostart: false, closeToTray: true, toasts: true };
-  const SIM_STEP = 2; // секунды между шагами симуляции показателей
-  const LS_KEY = 'shtil.state.v1';
+  const E = window.ShtilEngines;
+  const LS_KEY = 'shtil.state.v2';
+  const SOCKS_PORT = 20808;
+  const HTTP_PORT = 20809;
+  const NO_SERVERS_MSG = 'В подписке не найдено поддерживаемых серверов (поддержаны vless, vmess, trojan, ss, hysteria2, tuic)';
+  const SIX_HOURS = 6 * 60 * 60 * 1000;
+  const SUB_URL_HINT = 'Для ссылки сервер загрузит подписку и заголовки трафика. Для списка ссылок разбор идёт локально.';
+  const SUB_LINKS_HINT = 'Вставьте ссылки по одной на строку или base64-подписку. Разбор идёт локально, без обращения к сети.';
 
   /* ============================================================
-     Состояние
+     Служебные помощники
      ============================================================ */
 
-  const state = {
-    status: INITIAL.connected ? 'connected' : 'disconnected',
-    locId: INITIAL.id,
-    seconds: INITIAL.seconds,
-    down: 48.2,
-    up: 12.6,
-    ping: 24,
-    planUsed: INITIAL.planUsed,
-    realIp: null,
-    simTick: 0,
-    pending: null,
-    pinging: false,
-    probingAll: false,
-    connectTimer: null,
-    toastTimer: null,
-    killSwitch: true,
-    protocol: 'vless',
-    sortMode: 'ping',
-    pings: {},
-    week: null,
-    updates: null,
-    sessions: 14,
-    lastUpdate: INITIAL.lastUpdate,
-    bundleCollapsed: false,
-    settings: { ...DEFAULT_SETTINGS },
-    sessionDownGb: 0,
-    sessionUpGb: 0,
-  };
-
-  const $ = (id) => document.getElementById(id);
-  const els = {
-    app: $('app'),
-    stage: $('stage'),
-    connectBtn: $('connectBtn'),
-    dialLabel: $('dialLabel'),
-    statusText: $('statusText'),
-    timer: $('timer'),
-    connSub: $('connSub'),
-    mDown: $('mDown'),
-    mUp: $('mUp'),
-    mPing: $('mPing'),
-    ipChip: $('ipChip'),
-    ipText: $('ipText'),
-    ipValue: $('ipValue'),
-    stageCode: $('stageCode'),
-    stageCity: $('stageCity'),
-    locSearch: $('locSearch'),
-    locList: $('locList'),
-    locEmpty: $('locEmpty'),
-    servers: document.querySelector('.servers'),
-    bundle: $('bundle'),
-    bundleToggle: $('bundleToggle'),
-    killSwitch: $('killSwitch'),
-    pingBtn: $('pingBtn'),
-    probeAllBtn: $('probeAllBtn'),
-    srvMoreBtn: $('srvMoreBtn'),
-    protoBtn: $('protoBtn'),
-    protoLabel: $('protoLabel'),
-    subRefreshBtn: $('subRefreshBtn'),
-    subMenuBtn: $('subMenuBtn'),
-    toast: $('toast'),
-    sidebarUsed: $('sidebarUsed'),
-    usageFill: $('usageFill'),
-    usageBar: document.querySelector('.usage-bar'),
-    dialTicks: $('dialTicks'),
-    page: $('page'),
-    pageBack: $('pageBack'),
-    pageTitle: $('pageTitle'),
-    pageTag: $('pageTag'),
-    pageBody: $('pageBody'),
-    popover: $('popover'),
-  };
-
-  const current = () => LOCATIONS.find((l) => l.id === state.locId) || LOCATIONS[0];
-  const clamp = (v, min, max) => Math.min(max, Math.max(min, v));
-  const isMobile = () => window.matchMedia('(max-width: 900px)').matches;
-  const fmt1 = (v) => v.toLocaleString('ru-RU', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
   const pad2 = (n) => String(n).padStart(2, '0');
-  const dateKey = (d) => `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
+  const clamp = (v, min, max) => Math.min(max, Math.max(min, v));
   const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-  const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
-  const fmtTime = (total) => {
-    const s = Math.max(0, Math.floor(total));
-    const h = String(Math.floor(s / 3600)).padStart(2, '0');
-    const m = String(Math.floor((s % 3600) / 60)).padStart(2, '0');
-    const sec = String(s % 60).padStart(2, '0');
-    return `${h}:${m}:${sec}`;
-  };
-  const fmtDateTime = (iso) => {
-    const d = iso ? new Date(iso) : new Date();
+  const isMobile = () => window.matchMedia('(max-width: 900px)').matches;
+  const normSearch = (s) => String(s == null ? '' : s).toLowerCase().replace(/ё/g, 'е');
+
+  function fmtTime(total) {
+    const s = Math.max(0, Math.floor(Number(total) || 0));
+    return `${pad2(Math.floor(s / 3600))}:${pad2(Math.floor((s % 3600) / 60))}:${pad2(s % 60)}`;
+  }
+
+  function fmtDateTime(iso) {
+    if (!iso) return '—';
+    const d = new Date(iso);
     if (Number.isNaN(d.getTime())) return '—';
     return `${pad2(d.getDate())}.${pad2(d.getMonth() + 1)}.${d.getFullYear()} ${pad2(d.getHours())}:${pad2(d.getMinutes())}`;
-  };
-  const fmtDateShort = (key) => {
-    const d = new Date(key + 'T12:00:00');
-    return Number.isNaN(d.getTime()) ? key : `${pad2(d.getDate())}.${pad2(d.getMonth() + 1)}`;
-  };
+  }
+
+  function fmtDate(sec) {
+    const d = new Date(Number(sec) * 1000);
+    if (Number.isNaN(d.getTime())) return '—';
+    return `${pad2(d.getDate())}.${pad2(d.getMonth() + 1)}.${d.getFullYear()}`;
+  }
+
+  const daysLeft = (sec) => Math.ceil((Number(sec) * 1000 - Date.now()) / 86400000);
+  const isExpired = (sec) => Number(sec) * 1000 <= Date.now();
+
+  function expiryLong(sec) {
+    if (isExpired(sec)) return `Истекла ${fmtDate(sec)}`;
+    return `Истекает: ${fmtDate(sec)} (${Math.max(0, daysLeft(sec))} дн.)`;
+  }
+
+  function expiryShort(sec) {
+    if (isExpired(sec)) return `${fmtDate(sec)} (истекла)`;
+    return `${fmtDate(sec)} (${Math.max(0, daysLeft(sec))} дн.)`;
+  }
+
+  function formatBytes(n) {
+    const v = Number(n);
+    if (!Number.isFinite(v) || v <= 0) return '0 Б';
+    if (v < 1024) return `${Math.round(v)} Б`;
+    const units = ['КБ', 'МБ', 'ГБ', 'ТБ'];
+    let x = v / 1024;
+    let i = 0;
+    while (x >= 1024 && i < units.length - 1) { x /= 1024; i += 1; }
+    const num = x.toLocaleString('ru-RU', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+    return `${num} ${units[i]}`;
+  }
+
+  function hostOf(url) {
+    try { return new URL(String(url)).hostname || ''; } catch (e) { return ''; }
+  }
+
+  function humanError(e, max = 300) {
+    let s = '';
+    if (typeof e === 'string') s = e;
+    else if (e && typeof e.message === 'string') s = e.message;
+    else if (e != null) s = String(e);
+    s = s.replace(/^Error:\s*/, '').trim();
+    return s.slice(0, max) || 'неизвестная ошибка';
+  }
+
+  const coreLabel = (key) => (key === 'singbox' ? 'sing-box' : 'Xray');
+  const modeLabel = (mode) => (mode === 'tun' ? 'TUN' : 'Прокси');
+
+  function subAutoLabel(v) {
+    switch (Number(v)) {
+      case 1: return 'каждый час';
+      case 6: return 'каждые 6 часов';
+      case 12: return 'каждые 12 часов';
+      case 24: return 'раз в сутки';
+      default: return 'выключено';
+    }
+  }
+
+  function initialsOf(name) {
+    const words = String(name || '').trim().split(/\s+/).filter(Boolean);
+    if (!words.length) return 'Ш';
+    return words.slice(0, 2).map((w) => Array.from(w)[0] || '').join('').toUpperCase() || 'Ш';
+  }
+
+  function usedBytes(ui) {
+    if (!ui) return 0;
+    return Math.max(0, Number(ui.upload) || 0) + Math.max(0, Number(ui.download) || 0);
+  }
+
+  function headerOf(headers, name) {
+    if (!headers || typeof headers !== 'object') return '';
+    const want = String(name).toLowerCase();
+    if (typeof headers[want] === 'string') return headers[want];
+    for (const key of Object.keys(headers)) {
+      if (key.toLowerCase() === want && typeof headers[key] === 'string') return headers[key];
+    }
+    return '';
+  }
 
   /* ============================================================
-     Мост в настольную версию (Tauri) и сохранение состояния
+     Мост в настольную версию (Tauri) и DOM
      ============================================================ */
 
   const Desktop = {
@@ -159,34 +127,321 @@
     },
   };
 
-  const appInfo = { version: '1.0.0', tauri: null, os: 'web', arch: '', desktop: false };
+  const $ = (id) => document.getElementById(id);
+  const els = {
+    app: $('app'),
+    stage: $('stage'),
+    connectBtn: $('connectBtn'),
+    dialLabel: $('dialLabel'),
+    statusText: $('statusText'),
+    timer: $('timer'),
+    ipChip: $('ipChip'),
+    ipText: $('ipText'),
+    ipValue: $('ipValue'),
+    protoBtn: $('protoBtn'),
+    protoLabel: $('protoLabel'),
+    mPing: $('mPing'),
+    mCore: $('mCore'),
+    mMode: $('mMode'),
+    stageCode: $('stageCode'),
+    stageCity: $('stageCity'),
+    connSub: $('connSub'),
+    pingBtn: $('pingBtn'),
+    locSearch: $('locSearch'),
+    probeAllBtn: $('probeAllBtn'),
+    srvMoreBtn: $('srvMoreBtn'),
+    locList: $('locList'),
+    locNoSub: $('locNoSub'),
+    locEmpty: $('locEmpty'),
+    bundle: $('bundle'),
+    bundleToggle: $('bundleToggle'),
+    bundleTitle: $('bundleTitle'),
+    bundleSub: $('bundleSub'),
+    bundleBarRow: $('bundleBarRow'),
+    usageBar: $('usageBar'),
+    usageFill: $('usageFill'),
+    usageLabel: $('usageLabel'),
+    bundleExpiry: $('bundleExpiry'),
+    bundleUsageNote: $('bundleUsageNote'),
+    bundleDetails: $('bundleDetails'),
+    bundleCta: $('bundleCta'),
+    subRefreshBtn: $('subRefreshBtn'),
+    subMenuBtn: $('subMenuBtn'),
+    servers: document.querySelector('.servers'),
+    serversScroll: $('serversScroll'),
+    railAvatar: document.querySelector('.rail-avatar'),
+    dialTicks: $('dialTicks'),
+    page: $('page'),
+    pageBack: $('pageBack'),
+    pageTitle: $('pageTitle'),
+    pageTag: $('pageTag'),
+    pageBody: $('pageBody'),
+    popover: $('popover'),
+    toast: $('toast'),
+    subModal: $('subModal'),
+    subTabUrl: $('subTabUrl'),
+    subTabLinks: $('subTabLinks'),
+    subUrlField: $('subUrlField'),
+    subLinksField: $('subLinksField'),
+    subUrl: $('subUrl'),
+    subLinks: $('subLinks'),
+    subName: $('subName'),
+    subHint: $('subHint'),
+    subError: $('subError'),
+    subSubmit: $('subSubmit'),
+    askModal: $('askModal'),
+    askTitle: $('askTitle'),
+    askField: $('askField'),
+    askLabel: $('askLabel'),
+    askInput: $('askInput'),
+    askHint: $('askHint'),
+    askError: $('askError'),
+    askOk: $('askOk'),
+    askCancel: $('askCancel'),
+  };
+
+  /* ============================================================
+     Состояние: сохраняемые данные и runtime
+     ============================================================ */
+
+  function defaultSettings() {
+    return {
+      core: 'xray',
+      mode: 'proxy',
+      routing: { bypassLan: true, bypassRu: false, blockAds: false },
+      subAutoUpdate: 0,
+      coreAutoUpdate: false,
+      autostart: false,
+      closeToTray: true,
+      toasts: true,
+    };
+  }
+
+  function defaultState() {
+    return {
+      version: 2,
+      activeSubId: null,
+      subscriptions: [],
+      subServers: {},
+      settings: defaultSettings(),
+      pings: {},
+      history: [],
+      bundleCollapsed: false,
+      sortMode: 'ping',
+    };
+  }
+
+  const state = defaultState();
+
+  // Только runtime — никогда не сохраняется на диск.
+  const rt = {
+    status: 'disconnected',
+    sessionStartedAt: null,
+    busy: false,
+    probing: false,
+    probingAll: false,
+    opSeq: 0,
+    expectStop: false,
+    stopGuardUntil: 0,
+    realIp: null,
+    proxyIp: null,
+    appInfo: { name: 'Штиль', version: '—', tauri: null, os: 'web', arch: '', desktop: false, admin: false, paths: {} },
+    coresStatus: null,
+    coresCheck: null,
+    checkingCores: false,
+    updatingCore: null,
+    coreAutoRunning: false,
+    autoLastCoreAttempt: 0,
+    refreshing: new Set(),
+    openPageName: null,
+    pop: null,
+    toastTimer: 0,
+    subModalSubmitting: false,
+    subTab: 'url',
+    timersStarted: false,
+    updater: { status: 'idle', version: null, notes: null, error: null, percent: 0, downloaded: 0, total: 0 },
+  };
+
+  const HISTORY_TYPES = ['connect', 'disconnect', 'subscription', 'core', 'error', 'update'];
+  const SORT_MODES = ['ping', 'name', 'protocol'];
+  const AUTO_HOURS = [0, 1, 6, 12, 24];
+
+  function sanitizeServer(raw) {
+    if (!raw || typeof raw !== 'object') return null;
+    const id = typeof raw.id === 'string' ? raw.id : '';
+    const name = typeof raw.name === 'string' ? raw.name : '';
+    const protocol = typeof raw.protocol === 'string' ? raw.protocol : '';
+    const host = typeof raw.host === 'string' ? raw.host : '';
+    const port = Number(raw.port);
+    const link = typeof raw.link === 'string' ? raw.link : '';
+    if (!id || !protocol || !host || !link) return null;
+    if (!Number.isFinite(port) || port <= 0 || port > 65535) return null;
+    const meta = E.PROTOCOLS[protocol];
+    return {
+      id,
+      name: name || `${meta ? meta.label : protocol} ${host}:${port}`,
+      protocol,
+      protocolLabel: meta ? meta.label : (typeof raw.protocolLabel === 'string' && raw.protocolLabel ? raw.protocolLabel : protocol),
+      host,
+      port: Math.round(port),
+      link,
+    };
+  }
+
+  function sanitizeUserinfo(raw) {
+    if (!raw || typeof raw !== 'object') return null;
+    const pick = (k) => { const n = Number(raw[k]); return Number.isFinite(n) && n > 0 ? Math.round(n) : 0; };
+    const ui = { upload: pick('upload'), download: pick('download'), total: pick('total'), expire: pick('expire') };
+    if (!ui.upload && !ui.download && !ui.total && !ui.expire) {
+      const hasAny = ['upload', 'download', 'total', 'expire'].some((k) => Number.isFinite(Number(raw[k])));
+      if (!hasAny) return null;
+    }
+    return ui;
+  }
+
+  function sanitizeState(raw) {
+    const out = defaultState();
+    if (!raw || typeof raw !== 'object' || raw.version !== 2) return out;
+
+    const rawSubs = Array.isArray(raw.subscriptions) ? raw.subscriptions : [];
+    const rawSubServers = raw.subServers && typeof raw.subServers === 'object' ? raw.subServers : {};
+    const ids = new Set();
+
+    for (const s of rawSubs) {
+      if (!s || typeof s !== 'object') continue;
+      const id = typeof s.id === 'string' ? s.id.trim() : '';
+      if (!id || ids.has(id)) continue;
+      const kind = s.kind === 'inline' ? 'inline' : 'url';
+      const url = kind === 'url' && typeof s.url === 'string' ? s.url.trim() : '';
+      const content = kind === 'inline' && typeof s.content === 'string' ? s.content.trim() : '';
+      if (kind === 'url' && !/^https?:\/\//i.test(url)) continue;
+      if (kind === 'inline' && !content) continue;
+
+      const rawEntry = rawSubServers[id] && typeof rawSubServers[id] === 'object' ? rawSubServers[id] : null;
+      const servers = rawEntry && Array.isArray(rawEntry.servers)
+        ? rawEntry.servers.map(sanitizeServer).filter(Boolean)
+        : [];
+      const serverIds = new Set(servers.map((x) => x.id));
+      let selectedId = rawEntry && typeof rawEntry.selectedId === 'string' ? rawEntry.selectedId : null;
+      if (!selectedId || !serverIds.has(selectedId)) selectedId = servers[0] ? servers[0].id : null;
+
+      ids.add(id);
+      const sub = {
+        id,
+        name: (typeof s.name === 'string' && s.name.trim() ? s.name.trim() : (kind === 'url' ? (hostOf(url) || 'Подписка') : 'Вставленные ссылки')).slice(0, 120),
+        url,
+        kind,
+        addedAt: typeof s.addedAt === 'string' && !Number.isNaN(Date.parse(s.addedAt)) ? s.addedAt : new Date().toISOString(),
+        updatedAt: typeof s.updatedAt === 'string' && !Number.isNaN(Date.parse(s.updatedAt)) ? s.updatedAt : null,
+        title: typeof s.title === 'string' ? s.title.slice(0, 300) : '',
+        count: servers.length,
+        userinfo: sanitizeUserinfo(s.userinfo),
+      };
+      if (kind === 'inline') sub.content = content;
+      out.subscriptions.push(sub);
+      out.subServers[id] = { servers, selectedId };
+    }
+
+    if (typeof raw.activeSubId === 'string' && ids.has(raw.activeSubId)) out.activeSubId = raw.activeSubId;
+    else out.activeSubId = out.subscriptions[0] ? out.subscriptions[0].id : null;
+
+    const rs = raw.settings && typeof raw.settings === 'object' ? raw.settings : {};
+    const ds = defaultSettings();
+    const st = out.settings;
+    st.core = rs.core === 'singbox' ? 'singbox' : 'xray';
+    st.mode = rs.mode === 'tun' ? 'tun' : 'proxy';
+    if (st.mode === 'tun') st.core = 'singbox';
+    const rr = rs.routing && typeof rs.routing === 'object' ? rs.routing : {};
+    st.routing = {
+      bypassLan: typeof rr.bypassLan === 'boolean' ? rr.bypassLan : ds.routing.bypassLan,
+      bypassRu: typeof rr.bypassRu === 'boolean' ? rr.bypassRu : ds.routing.bypassRu,
+      blockAds: typeof rr.blockAds === 'boolean' ? rr.blockAds : ds.routing.blockAds,
+    };
+    const auto = Number(rs.subAutoUpdate);
+    st.subAutoUpdate = AUTO_HOURS.includes(auto) ? auto : 0;
+    for (const key of ['coreAutoUpdate', 'autostart', 'closeToTray', 'toasts']) {
+      st[key] = typeof rs[key] === 'boolean' ? rs[key] : ds[key];
+    }
+
+    if (raw.pings && typeof raw.pings === 'object') {
+      for (const [id, ms] of Object.entries(raw.pings)) {
+        if (typeof id !== 'string' || !id) continue;
+        const n = Number(ms);
+        if (Number.isFinite(n) && n > 0) out.pings[id] = Math.max(1, Math.round(n));
+      }
+    }
+
+    if (Array.isArray(raw.history)) {
+      out.history = raw.history
+        .filter((h) => h && typeof h === 'object' && typeof h.title === 'string')
+        .slice(0, 100)
+        .map((h) => ({
+          at: typeof h.at === 'string' && !Number.isNaN(Date.parse(h.at)) ? h.at : new Date().toISOString(),
+          type: HISTORY_TYPES.includes(h.type) ? h.type : 'update',
+          title: h.title.slice(0, 200),
+          note: typeof h.note === 'string' ? h.note.slice(0, 400) : '',
+        }));
+    }
+
+    out.bundleCollapsed = typeof raw.bundleCollapsed === 'boolean' ? raw.bundleCollapsed : false;
+    out.sortMode = SORT_MODES.includes(raw.sortMode) ? raw.sortMode : 'ping';
+    return out;
+  }
+
+  function applyState(clean) {
+    state.activeSubId = clean.activeSubId;
+    state.subscriptions = clean.subscriptions;
+    state.subServers = clean.subServers;
+    state.settings = clean.settings;
+    state.pings = clean.pings;
+    state.history = clean.history;
+    state.bundleCollapsed = clean.bundleCollapsed;
+    state.sortMode = clean.sortMode;
+  }
 
   function serializeState() {
+    const s = state.settings;
     return {
-      version: 1,
-      locId: state.locId,
-      connected: state.status === 'connected',
-      seconds: Math.floor(state.seconds),
-      planUsed: Math.round(state.planUsed * 1000) / 1000,
-      killSwitch: state.killSwitch,
-      protocol: state.protocol,
-      sortMode: state.sortMode,
-      pings: state.pings,
-      bundleCollapsed: state.bundleCollapsed,
-      lastUpdate: state.lastUpdate,
-      updates: state.updates || DEFAULT_UPDATES,
-      week: state.week || [],
-      sessions: state.sessions,
+      version: 2,
+      activeSubId: state.activeSubId,
+      subscriptions: state.subscriptions.map((sub) => {
+        const o = {
+          id: sub.id,
+          name: sub.name,
+          url: sub.kind === 'url' ? sub.url : '',
+          kind: sub.kind,
+          addedAt: sub.addedAt,
+          updatedAt: sub.updatedAt || null,
+          title: sub.title || '',
+          count: sub.count,
+          userinfo: sub.userinfo || null,
+        };
+        if (sub.kind === 'inline') o.content = sub.content || '';
+        return o;
+      }),
+      subServers: state.subServers,
       settings: {
-        autostart: !!state.settings.autostart,
-        closeToTray: !!state.settings.closeToTray,
-        toasts: !!state.settings.toasts,
+        core: s.core === 'singbox' ? 'singbox' : 'xray',
+        mode: s.mode === 'tun' ? 'tun' : 'proxy',
+        routing: {
+          bypassLan: !!s.routing.bypassLan,
+          bypassRu: !!s.routing.bypassRu,
+          blockAds: !!s.routing.blockAds,
+        },
+        subAutoUpdate: AUTO_HOURS.includes(Number(s.subAutoUpdate)) ? Number(s.subAutoUpdate) : 0,
+        coreAutoUpdate: !!s.coreAutoUpdate,
+        autostart: !!s.autostart,
+        closeToTray: !!s.closeToTray,
+        toasts: !!s.toasts,
       },
+      pings: state.pings,
+      history: state.history,
+      bundleCollapsed: !!state.bundleCollapsed,
+      sortMode: SORT_MODES.includes(state.sortMode) ? state.sortMode : 'ping',
     };
   }
 
   let persistTimer = 0;
-  let lastPersistAt = 0;
 
   function persistNow() {
     clearTimeout(persistTimer);
@@ -197,55 +452,11 @@
     if (core) {
       try { Promise.resolve(core.invoke('state_save', { state: raw })).catch(() => {}); } catch (e) { /* нет моста */ }
     }
-    lastPersistAt = Date.now();
   }
 
-  function persistSoon(immediate) {
-    if (immediate) { persistNow(); return; }
+  function persistSoon() {
     clearTimeout(persistTimer);
-    persistTimer = setTimeout(persistNow, 450);
-  }
-
-  // Для тикающих секунд: пишем на диск не чаще раза в 10 секунд.
-  function persistThrottled() {
-    const wait = 10000 - (Date.now() - lastPersistAt);
-    if (wait <= 0) { persistSoon(); return; }
-    if (persistTimer) return;
-    persistTimer = setTimeout(persistNow, wait);
-  }
-
-  function applySaved(saved) {
-    if (!saved || saved.version !== 1) return;
-    if (LOCATIONS.some((l) => l.id === saved.locId)) state.locId = saved.locId;
-    if (typeof saved.connected === 'boolean') state.status = saved.connected ? 'connected' : 'disconnected';
-    if (Number.isFinite(saved.seconds) && saved.seconds >= 0) state.seconds = saved.seconds;
-    if (Number.isFinite(saved.planUsed) && saved.planUsed >= 0) state.planUsed = Math.min(100, saved.planUsed);
-    if (typeof saved.killSwitch === 'boolean') state.killSwitch = saved.killSwitch;
-    if (PROTOCOLS.some((p) => p.id === saved.protocol)) state.protocol = saved.protocol;
-    if (['ping', 'city', 'load'].includes(saved.sortMode)) state.sortMode = saved.sortMode;
-    if (saved.pings && typeof saved.pings === 'object') {
-      for (const [id, ms] of Object.entries(saved.pings)) {
-        if (!Number.isFinite(ms) || ms <= 0) continue;
-        const l = LOCATIONS.find((x) => x.id === id);
-        if (l) { l.ping = Math.max(1, Math.round(ms)); state.pings[id] = l.ping; }
-      }
-    }
-    if (Array.isArray(saved.week) && saved.week.length === 7) {
-      const week = saved.week.filter((d) => d && typeof d.date === 'string' && Number.isFinite(d.gb) && d.gb >= 0);
-      if (week.length === 7) state.week = week.map((d) => ({ date: d.date, gb: d.gb }));
-    }
-    if (Array.isArray(saved.updates)) {
-      const list = saved.updates.filter((u) => u && typeof u.date === 'string' && typeof u.title === 'string');
-      if (list.length) state.updates = list.map((u) => ({ date: u.date, title: u.title, note: String(u.note || '') }));
-    }
-    if (typeof saved.lastUpdate === 'string') state.lastUpdate = saved.lastUpdate;
-    if (Number.isFinite(saved.sessions) && saved.sessions >= 0) state.sessions = saved.sessions;
-    if (typeof saved.bundleCollapsed === 'boolean') state.bundleCollapsed = saved.bundleCollapsed;
-    if (saved.settings && typeof saved.settings === 'object') {
-      if (typeof saved.settings.autostart === 'boolean') state.settings.autostart = saved.settings.autostart;
-      if (typeof saved.settings.closeToTray === 'boolean') state.settings.closeToTray = saved.settings.closeToTray;
-      if (typeof saved.settings.toasts === 'boolean') state.settings.toasts = saved.settings.toasts;
-    }
+    persistTimer = setTimeout(persistNow, 400);
   }
 
   async function hydrate() {
@@ -255,52 +466,100 @@
         const raw = await core.invoke('state_load');
         if (raw) {
           const saved = JSON.parse(raw);
-          if (saved && saved.version === 1) { applySaved(saved); return; }
+          if (saved && saved.version === 2) { applyState(sanitizeState(saved)); return; }
         }
       } catch (e) { console.warn('state_load', e); }
     }
     try {
       const raw = localStorage.getItem(LS_KEY);
-      if (raw) applySaved(JSON.parse(raw));
+      if (raw) {
+        const saved = JSON.parse(raw);
+        if (saved && saved.version === 2) applyState(sanitizeState(saved));
+      }
     } catch (e) { /* повреждённое сохранение игнорируем */ }
   }
 
   /* ============================================================
-     Недельная история трафика
+     Подписка, выбранный сервер, журнал, тосты
      ============================================================ */
 
-  function ensureWeek() {
-    const today = new Date();
-    const todayKey = dateKey(today);
-    if (!Array.isArray(state.week) || state.week.length !== 7) {
-      const seeds = [2.1, 3.4, 1.8, 4.0, 2.6, 3.1, 0.4];
-      state.week = [];
-      for (let i = 6; i >= 0; i--) {
-        const d = new Date(today.getFullYear(), today.getMonth(), today.getDate() - i);
-        state.week.push({ date: dateKey(d), gb: seeds[6 - i] });
-      }
-      return;
+  function activeSub() {
+    if (!state.activeSubId) return null;
+    return state.subscriptions.find((s) => s.id === state.activeSubId) || null;
+  }
+
+  function subEntry(subId) {
+    let entry = state.subServers[subId];
+    if (!entry || !Array.isArray(entry.servers)) {
+      entry = { servers: [], selectedId: null };
+      state.subServers[subId] = entry;
     }
-    let guard = 0;
-    while (state.week[state.week.length - 1].date !== todayKey && guard++ < 60) {
-      state.week.shift();
-      const last = state.week[state.week.length - 1];
-      const base = last ? new Date(last.date + 'T12:00:00') : today;
-      const next = new Date(base.getFullYear(), base.getMonth(), base.getDate() + 1);
-      state.week.push({ date: dateKey(next), gb: 0 });
+    return entry;
+  }
+
+  function selectedServer() {
+    const sub = activeSub();
+    if (!sub) return null;
+    const entry = state.subServers[sub.id];
+    if (!entry || !Array.isArray(entry.servers) || !entry.servers.length) return null;
+    let srv = entry.servers.find((s) => s.id === entry.selectedId);
+    if (!srv) {
+      srv = entry.servers[0];
+      entry.selectedId = srv.id;
     }
+    return srv || null;
+  }
+
+  function selectedView() {
+    const srv = selectedServer();
+    return srv ? E.serverView(srv) : null;
+  }
+
+  function selectedPing() {
+    const srv = selectedServer();
+    if (!srv) return null;
+    const v = state.pings[srv.id];
+    return Number.isFinite(v) && v > 0 ? Math.round(v) : null;
+  }
+
+  function pingOf(serverId) {
+    const v = state.pings[serverId];
+    return Number.isFinite(v) && v > 0 ? Math.round(v) : null;
+  }
+
+  function logHistory(type, title, note) {
+    state.history.unshift({
+      at: new Date().toISOString(),
+      type: HISTORY_TYPES.includes(type) ? type : 'update',
+      title: String(title || '').slice(0, 200),
+      note: String(note == null ? '' : note).slice(0, 400),
+    });
+    if (state.history.length > 100) state.history.length = 100;
+  }
+
+  function showToast(message, force) {
+    if (!state.settings.toasts && !force) return;
+    els.toast.textContent = String(message == null ? '' : message);
+    els.toast.classList.add('is-visible');
+    clearTimeout(rt.toastTimer);
+    rt.toastTimer = setTimeout(() => els.toast.classList.remove('is-visible'), 2800);
+  }
+
+  function sessionSeconds() {
+    if (rt.status !== 'connected' || !rt.sessionStartedAt) return 0;
+    return Math.max(0, Math.floor((Date.now() - rt.sessionStartedAt) / 1000));
   }
 
   /* ============================================================
-     Декоративные тики вокруг диала
+     Тики вокруг диала и карточка подписки
      ============================================================ */
 
   function buildTicks() {
     const NS = 'http://www.w3.org/2000/svg';
     const frag = document.createDocumentFragment();
-    const total = 72;
-    for (let i = 0; i < total; i++) {
-      const major = i % 6 === 0;
+    const total = 60;
+    for (let i = 0; i < total; i += 1) {
+      const major = i % 5 === 0;
       const angle = ((i * (360 / total)) - 90) * Math.PI / 180;
       const r1 = major ? 160.5 : 165.5;
       const r2 = 172;
@@ -315,573 +574,1272 @@
     els.dialTicks.appendChild(frag);
   }
 
+  function applyBundleCollapsed() {
+    els.bundle.classList.toggle('is-collapsed', !!state.bundleCollapsed);
+    els.bundleToggle.setAttribute('aria-expanded', String(!state.bundleCollapsed));
+    els.bundleToggle.setAttribute('aria-label', state.bundleCollapsed ? 'Развернуть подписку' : 'Свернуть подписку');
+  }
+
+  function renderBundle() {
+    const sub = activeSub();
+    if (!sub) {
+      els.bundleTitle.textContent = 'Подписка не добавлена';
+      els.bundleSub.textContent = 'Добавьте ссылку на подписку';
+      els.bundleBarRow.hidden = true;
+      els.bundleUsageNote.hidden = true;
+      els.bundleDetails.hidden = true;
+      els.bundleDetails.innerHTML = '';
+      els.bundleCta.hidden = false;
+      return;
+    }
+
+    els.bundleCta.hidden = true;
+    els.bundleTitle.textContent = sub.name;
+    const hours = Number(state.settings.subAutoUpdate) || 0;
+    const auto = hours > 0 ? `Автообновление — ${hours} ч.` : 'Автообновление выключено';
+    els.bundleSub.textContent = `${sub.updatedAt ? fmtDateTime(sub.updatedAt) : 'ещё не обновлялась'} · ${auto}`;
+
+    const ui = sub.userinfo;
+    if (ui && ui.total > 0) {
+      const used = usedBytes(ui);
+      const pct = clamp((used / ui.total) * 100, 0, 100);
+      els.bundleBarRow.hidden = false;
+      els.usageFill.style.width = `${pct.toFixed(1)}%`;
+      els.usageBar.setAttribute('aria-valuenow', String(Math.round(pct)));
+      els.usageLabel.textContent = `${formatBytes(used)} из ${formatBytes(ui.total)}`;
+      if (ui.expire > 0) {
+        els.bundleExpiry.hidden = false;
+        els.bundleExpiry.textContent = expiryLong(ui.expire);
+      } else {
+        els.bundleExpiry.hidden = true;
+        els.bundleExpiry.textContent = '';
+      }
+      els.bundleUsageNote.hidden = true;
+      els.bundleUsageNote.textContent = '';
+    } else {
+      els.bundleBarRow.hidden = true;
+      els.bundleUsageNote.hidden = false;
+      els.bundleUsageNote.textContent = 'Провайдер не передаёт трафик в заголовке subscription-userinfo';
+    }
+
+    const provider = sub.title ? sub.title : 'Провайдер не указал название';
+    const source = sub.kind === 'url' ? (hostOf(sub.url) || 'URL-адрес') : 'Вставленные ссылки';
+    els.bundleDetails.hidden = false;
+    els.bundleDetails.innerHTML =
+      `<div><b>Провайдер:</b> ${esc(provider)}</div>` +
+      `<div><b>Источник:</b> ${esc(source)}</div>` +
+      `<div><b>Серверов:</b> ${esc(String(sub.count))}</div>`;
+  }
+
+  function syncRefreshBtn() {
+    const sub = activeSub();
+    const busy = !!(sub && rt.refreshing.has(sub.id));
+    els.subRefreshBtn.disabled = busy;
+    els.subRefreshBtn.classList.toggle('is-busy', busy);
+  }
+
   /* ============================================================
-     Список серверов, поиск, сортировка
+     Список серверов: поиск, сортировка, выбор
      ============================================================ */
 
-  const protocol = () => PROTOCOLS.find((p) => p.id === state.protocol) || PROTOCOLS[0];
+  function visibleServerRows(sub, query) {
+    const entry = state.subServers[sub.id] || { servers: [], selectedId: null };
+    const servers = Array.isArray(entry.servers) ? entry.servers : [];
+    const q = normSearch(String(query || '').trim());
+    const rows = servers
+      .map((server) => {
+        const view = E.serverView(server);
+        return {
+          server,
+          view,
+          ping: pingOf(server.id),
+          hay: normSearch(`${view.name} ${view.displayName} ${view.host} ${view.protocolLabel}`),
+        };
+      })
+      .filter((r) => !q || r.hay.includes(q));
 
-  function sortedLocations() {
+    const byName = (a, b) => a.view.displayName.localeCompare(b.view.displayName, 'ru') || a.server.host.localeCompare(b.server.host);
     const mode = state.sortMode;
-    return [...LOCATIONS].sort((a, b) => {
-      if (mode === 'city') return a.city.localeCompare(b.city, 'ru');
-      if (mode === 'load') return a.load - b.load || a.ping - b.ping;
-      return a.ping - b.ping || a.city.localeCompare(b.city, 'ru');
+    rows.sort((a, b) => {
+      if (mode === 'name') return byName(a, b);
+      if (mode === 'protocol') {
+        return a.view.protocolLabel.localeCompare(b.view.protocolLabel, 'ru') || byName(a, b);
+      }
+      if (a.ping != null && b.ping != null) return a.ping - b.ping || byName(a, b);
+      if (a.ping != null) return -1;
+      if (b.ping != null) return 1;
+      return byName(a, b);
     });
+    return rows;
   }
 
-  function matchScore(l, q) {
-    const norm = (s) => s.toLowerCase().replace(/ё/g, 'е');
-    const city = norm(l.city);
-    const country = norm(l.country);
-    const code = norm(l.code);
-    const hub = norm(l.hub);
-    if (city === q || code === q || hub === q) return 0;
-    if (city.startsWith(q)) return 1;
-    if (country.startsWith(q)) return 2;
-    if (hub.startsWith(q) || code.startsWith(q)) return 3;
-    if (city.split(/[\s-]+/).some((w) => w.startsWith(q))) return 4;
-    if (city.includes(q)) return 5;
-    if (country.includes(q)) return 6;
-    if (`${city} ${country} ${code} ${hub}`.includes(q)) return 7;
-    return -1;
-  }
+  function renderServers() {
+    const sub = activeSub();
+    if (!sub) {
+      els.locList.hidden = true;
+      els.locList.innerHTML = '';
+      els.locNoSub.hidden = false;
+      els.locEmpty.hidden = true;
+      return;
+    }
+    const entry = state.subServers[sub.id] || { servers: [], selectedId: null };
+    const servers = Array.isArray(entry.servers) ? entry.servers : [];
+    if (!servers.length) {
+      els.locList.hidden = true;
+      els.locList.innerHTML = '';
+      els.locNoSub.hidden = false;
+      els.locEmpty.hidden = true;
+      return;
+    }
 
-  function renderServers(query = '') {
-    const q = query.trim().toLowerCase().replace(/ё/g, 'е');
-    const matches = q
-      ? LOCATIONS
-          .map((l) => ({ loc: l, score: matchScore(l, q) }))
-          .filter((x) => x.score >= 0)
-          .sort((a, b) => a.score - b.score || a.loc.ping - b.loc.ping)
-          .map((x) => x.loc)
-      : sortedLocations();
-    const short = protocol().short;
+    const rows = visibleServerRows(sub, els.locSearch.value);
+    if (!rows.length) {
+      els.locList.hidden = true;
+      els.locList.innerHTML = '';
+      els.locNoSub.hidden = true;
+      els.locEmpty.hidden = false;
+      return;
+    }
 
-    els.locList.innerHTML = matches.map((l) => {
-      const active = l.id === state.locId;
-      return `
-        <button class="srv${active ? ' is-active' : ''}" type="button" role="option" aria-selected="${active}" data-loc="${l.id}">
-          <span class="srv-badge" aria-hidden="true">${l.code}</span>
-          <span class="srv-text">
-            <strong>${l.city}</strong>
-            <span>${l.country} · ${short}</span>
-          </span>
-          <span class="srv-ping">${l.ping} мс</span>
-        </button>`;
+    const selId = entry.selectedId && servers.some((s) => s.id === entry.selectedId)
+      ? entry.selectedId
+      : (servers[0] ? servers[0].id : null);
+
+    els.locNoSub.hidden = true;
+    els.locEmpty.hidden = true;
+    els.locList.hidden = false;
+    els.locList.innerHTML = rows.map((r) => {
+      const active = r.server.id === selId;
+      return `<button class="srv${active ? ' is-active' : ''}" type="button" role="option" aria-selected="${active}" data-srv-id="${esc(r.server.id)}">` +
+        `<span class="srv-badge" aria-hidden="true">${esc(r.view.code)}</span>` +
+        `<span class="srv-text"><strong>${esc(r.view.displayName)}</strong><span>${esc(r.view.host)}:${esc(String(r.view.port))} · ${esc(r.view.protocolLabel)}</span></span>` +
+        `<span class="srv-ping">${r.ping != null ? `${r.ping} мс` : '—'}</span>` +
+        '</button>';
     }).join('');
-
-    const empty = matches.length === 0;
-    els.locEmpty.hidden = !empty;
-    els.locList.hidden = empty;
   }
 
-  function paintLocation() {
-    const l = current();
-    els.stageCode.textContent = l.code;
-    els.stageCity.textContent = l.city;
-    renderServers(els.locSearch.value);
+  function selectServer(id) {
+    if (!id) return;
+    const sub = activeSub();
+    if (!sub) return;
+    const entry = state.subServers[sub.id];
+    if (!entry || !Array.isArray(entry.servers)) return;
+    const server = entry.servers.find((s) => s.id === id);
+    if (!server) return;
+    if (entry.selectedId === id) return;
+
+    entry.selectedId = id;
+    persistNow();
+    renderServers();
+    updateView();
+    if (rt.status === 'connected' || rt.status === 'connecting') {
+      reconnect('Сервер изменён');
+    } else {
+      showToast(`Сервер: ${E.serverView(server).displayName}`);
+    }
+    if (rt.openPageName) rerenderPage();
   }
 
   /* ============================================================
-     Состояние подключения
+     Замер задержки (реальный TCP через Rust: net_probe)
+     ============================================================ */
+
+  async function probeSelected() {
+    if (rt.probing) return;
+    const server = selectedServer();
+    if (!server) {
+      showToast('Сначала добавьте подписку и выберите сервер');
+      return;
+    }
+    const core = Desktop.core();
+    if (!core) {
+      showToast('Доступно в настольной версии');
+      return;
+    }
+    rt.probing = true;
+    updateView();
+    try {
+      const results = await core.invoke('net_probe', { targets: [{ id: server.id, host: server.host, port: server.port }] });
+      const list = Array.isArray(results) ? results : [];
+      const r = list.find((x) => x && x.id === server.id) || list[0] || null;
+      if (r && Number.isFinite(r.ms)) {
+        const ms = Math.max(1, Math.round(r.ms));
+        state.pings[server.id] = ms;
+        showToast(`Задержка: ${ms} мс`);
+      } else {
+        delete state.pings[server.id];
+        showToast('Узел не ответил');
+      }
+      persistNow();
+    } catch (e) {
+      showToast(`Не удалось проверить задержку: ${humanError(e)}`);
+    } finally {
+      rt.probing = false;
+      updateView();
+      renderServers();
+      if (rt.openPageName) rerenderPage();
+    }
+  }
+
+  async function probeAll() {
+    if (rt.probingAll) return;
+    const core = Desktop.core();
+    if (!core) {
+      showToast('Доступно в настольной версии');
+      return;
+    }
+    const sub = activeSub();
+    if (!sub) {
+      showToast('Сначала добавьте подписку');
+      return;
+    }
+    const entry = state.subServers[sub.id];
+    const servers = entry && Array.isArray(entry.servers) ? entry.servers : [];
+    if (!servers.length) {
+      showToast('В подписке нет серверов');
+      return;
+    }
+
+    rt.probingAll = true;
+    els.probeAllBtn.disabled = true;
+    els.probeAllBtn.classList.add('is-busy');
+    try {
+      const targets = servers.map((s) => ({ id: s.id, host: s.host, port: s.port }));
+      const results = await core.invoke('net_probe', { targets });
+      const measured = new Map();
+      if (Array.isArray(results)) {
+        for (const r of results) {
+          if (r && typeof r.id === 'string' && Number.isFinite(r.ms)) measured.set(r.id, Math.max(1, Math.round(r.ms)));
+        }
+      }
+      let ok = 0;
+      for (const s of servers) {
+        if (measured.has(s.id)) {
+          state.pings[s.id] = measured.get(s.id);
+          ok += 1;
+        } else {
+          delete state.pings[s.id];
+        }
+      }
+      persistNow();
+      showToast(`Проверено узлов: ${ok} из ${servers.length}`);
+    } catch (e) {
+      showToast(`Не удалось проверить узлы: ${humanError(e)}`);
+    } finally {
+      rt.probingAll = false;
+      els.probeAllBtn.disabled = false;
+      els.probeAllBtn.classList.remove('is-busy');
+      updateView();
+      renderServers();
+      if (rt.openPageName) rerenderPage();
+    }
+  }
+
+  function resetPings() {
+    state.pings = {};
+    persistNow();
+    updateView();
+    renderServers();
+    if (rt.openPageName) rerenderPage();
+    showToast('Замеры сброшены');
+  }
+
+  /* ============================================================
+     Внешний IP без VPN (только в настольной версии)
+     ============================================================ */
+
+  async function refreshRealIp() {
+    const core = Desktop.core();
+    if (!core || rt.status !== 'disconnected') return;
+    try {
+      const res = await core.invoke('net_fetch', { url: 'https://api.ipify.org?format=json' });
+      if (!res || !res.ok) return;
+      let data = null;
+      try { data = JSON.parse(res.body); } catch (e) { data = null; }
+      const ip = data && typeof data.ip === 'string' ? data.ip.trim() : '';
+      if (ip.length >= 7 && ip.length <= 45) {
+        rt.realIp = ip;
+        if (rt.status === 'disconnected') {
+          updateView();
+          if (rt.openPageName && rt.openPageName !== 'settings') rerenderPage();
+        }
+      }
+    } catch (e) { /* молча: в чипе останется «—» */ }
+  }
+
+  /* ============================================================
+     Главный экран: статус, диал, метрики, IP
      ============================================================ */
 
   function updateView() {
-    const l = current();
-    const st = state.status;
-    els.app.dataset.state = st;
-
+    const st = rt.status;
     const isConnected = st === 'connected';
     const isConnecting = st === 'connecting';
+    const view = selectedView();
+    const ping = selectedPing();
 
-    const statusLabel = isConnected ? 'Защищено' : isConnecting ? 'Подключение' : 'Не защищено';
-    els.statusText.lastElementChild.textContent = statusLabel;
-
-    els.dialLabel.textContent = isConnected ? 'Отключить' : isConnecting ? 'Подключение' : 'Включить';
-    els.connectBtn.disabled = isConnecting;
+    els.app.dataset.state = st;
+    els.statusText.lastElementChild.textContent = isConnected ? 'Защищено' : isConnecting ? 'Подключение' : 'Не защищено';
+    els.dialLabel.textContent = isConnected ? 'Отключить' : isConnecting ? 'Подключение…' : 'Включить';
+    els.connectBtn.disabled = rt.busy;
     els.connectBtn.setAttribute('aria-pressed', String(isConnected));
     els.connectBtn.setAttribute('aria-label', isConnected ? 'Отключить VPN' : isConnecting ? 'Идёт подключение' : 'Включить VPN');
 
-    els.timer.textContent = fmtTime(state.seconds);
-    if (isConnected) {
-      els.connSub.innerHTML = `${l.country} <span aria-hidden="true">·</span> ${Math.round(state.ping)} мс`;
-    } else if (isConnecting) {
-      els.connSub.textContent = 'Устанавливаем туннель…';
-    } else {
-      els.connSub.textContent = 'Соединение не защищено';
-    }
-
-    if (isConnected) {
-      els.mDown.textContent = fmt1(state.down);
-      els.mUp.textContent = fmt1(state.up);
-      els.mPing.textContent = String(Math.round(state.ping));
-    } else {
-      els.mDown.textContent = '—';
-      els.mUp.textContent = '—';
-      els.mPing.textContent = '—';
-    }
+    els.timer.textContent = fmtTime(sessionSeconds());
 
     if (isConnected) {
       els.ipText.textContent = 'IP скрыт';
-      els.ipValue.textContent = l.ip;
+      els.ipValue.textContent = rt.proxyIp || '—';
     } else if (isConnecting) {
       els.ipText.textContent = 'Подключение';
       els.ipValue.textContent = '—';
     } else {
       els.ipText.textContent = 'IP виден';
-      els.ipValue.textContent = state.realIp || '—';
+      els.ipValue.textContent = rt.realIp || '—';
     }
 
-    els.protoLabel.textContent = protocol().label;
-    els.protoBtn.setAttribute('aria-label', `Протокол: ${protocol().label}`);
-    els.stageCode.textContent = l.code;
-    els.stageCity.textContent = l.city;
-    document.title = isConnected ? 'Штиль — Защищено' : isConnecting ? 'Штиль — Подключение' : 'Штиль — VPN';
+    els.protoLabel.textContent = `${coreLabel(state.settings.core)} · ${modeLabel(state.settings.mode)}`;
+    els.protoBtn.setAttribute('aria-label', `Ядро и режим: ${coreLabel(state.settings.core)}, ${modeLabel(state.settings.mode)}`);
 
-    paintPlanUsage();
+    els.stageCode.textContent = view ? view.code : '—';
+    els.stageCity.textContent = view ? view.displayName : 'Сервер не выбран';
+    if (isConnecting) {
+      els.connSub.textContent = 'Устанавливаем туннель…';
+    } else if (view) {
+      els.connSub.textContent = `${view.protocolLabel} · ${view.host}:${view.port}${ping != null ? ` · ${ping} мс` : ''}`;
+    } else {
+      els.connSub.textContent = 'Соединение не защищено';
+    }
+
+    els.mPing.textContent = ping != null ? String(ping) : '—';
+    els.mCore.textContent = coreLabel(state.settings.core);
+    els.mMode.textContent = modeLabel(state.settings.mode);
+
+    els.pingBtn.disabled = !view || rt.probing;
+    els.pingBtn.classList.toggle('is-busy', rt.probing);
+    els.pingBtn.textContent = rt.probing ? 'Проверяем…' : 'Тест пинга';
+
+    document.title = isConnected ? 'Штиль — Защищено' : isConnecting ? 'Штиль — Подключение' : 'Штиль VPN';
   }
 
-  function resetSession() {
-    state.seconds = 0;
-    state.simTick = 0;
-    state.sessionDownGb = 0;
-    state.sessionUpGb = 0;
-    const l = current();
-    state.down = l.speed;
-    state.up = l.up;
-    state.ping = l.ping;
+  function updateRailAvatar() {
+    if (!els.railAvatar) return;
+    const sub = activeSub();
+    els.railAvatar.textContent = sub ? initialsOf(sub.name) : 'Ш';
   }
 
-  function hideToast() {
-    clearTimeout(state.toastTimer);
-    els.toast.classList.remove('is-visible');
-  }
-
-  function startConnecting({ reset, toastText, delay }) {
-    clearTimeout(state.connectTimer);
-    hideToast();
-    state.status = 'connecting';
-    state.pending = { reset, toastText };
+  function renderAll() {
+    renderBundle();
+    applyBundleCollapsed();
+    renderServers();
     updateView();
-    state.connectTimer = setTimeout(() => {
-      const l = current();
-      if (reset) resetSession();
-      state.pending = null;
-      state.status = 'connected';
+    syncRefreshBtn();
+    updateRailAvatar();
+  }
+
+  /* ============================================================
+     Подключение / отключение / переподключение
+     ============================================================ */
+
+  async function connect(reasonNote) {
+    if (rt.busy) return;
+    if (rt.status === 'connected' || rt.status === 'connecting') return;
+    const core = Desktop.core();
+    if (!core || !rt.appInfo.desktop) {
+      showToast('Доступно в настольной версии');
+      return;
+    }
+    const server = selectedServer();
+    if (!server) {
+      showToast('Сначала добавьте подписку и выберите сервер');
+      return;
+    }
+
+    const coreKey = state.settings.core === 'singbox' ? 'singbox' : 'xray';
+    const mode = state.settings.mode === 'tun' ? 'tun' : 'proxy';
+    const cs = rt.coresStatus ? rt.coresStatus[coreKey] : null;
+    if (!cs || !cs.current) {
+      showToast(`Ядро ${coreLabel(coreKey)} не найдено. Проверьте Настройки → Ядра`);
+      return;
+    }
+    if (mode === 'tun' && !rt.appInfo.admin) {
+      showToast('TUN-режим требует прав администратора. Включите его в Настройках или перезапустите приложение от имени администратора.');
+      return;
+    }
+
+    let config;
+    try {
+      config = E.buildConfig({
+        core: coreKey,
+        mode,
+        server,
+        routing: state.settings.routing,
+        socksPort: SOCKS_PORT,
+        httpPort: HTTP_PORT,
+        rulesDir: rt.appInfo.paths ? rt.appInfo.paths.rulesDir : '',
+      });
+    } catch (e) {
+      const msg = humanError(e);
+      logHistory('error', 'Ошибка подключения', msg);
+      persistNow();
+      showToast(msg);
+      if (rt.openPageName) rerenderPage();
+      return;
+    }
+
+    const view = E.serverView(server);
+    const op = ++rt.opSeq;
+    rt.busy = true;
+    rt.status = 'connecting';
+    rt.sessionStartedAt = null;
+    rt.proxyIp = null;
+    updateView();
+    if (rt.openPageName) rerenderPage();
+
+    try {
+      await core.invoke('vpn_start', { core: coreKey, mode, config });
+      if (op !== rt.opSeq) return;
+      rt.busy = false;
+      rt.stopGuardUntil = 0;
+      rt.status = 'connected';
+      rt.sessionStartedAt = Date.now();
+      const note = `${coreLabel(coreKey)} · ${modeLabel(mode)} · ${view.protocolLabel} · ${view.host}:${view.port}${reasonNote ? ` · ${reasonNote}` : ''}`;
+      logHistory('connect', `Подключено: ${view.displayName}`, note);
+      persistNow();
       updateView();
-      persistSoon(true);
-      showToast(toastText || `Подключено: ${l.city} · ${l.ping} мс`);
-      if (openPageName === 'stats') rerenderPage();
-    }, delay);
+      if (rt.openPageName) rerenderPage();
+      showToast(`Подключено: ${view.displayName}`);
+
+      const token = op;
+      Promise.resolve(core.invoke('ip_check', { port: HTTP_PORT })).then((res) => {
+        if (token !== rt.opSeq || rt.status !== 'connected') return;
+        if (res && res.ok && typeof res.ip === 'string' && res.ip.trim()) {
+          rt.proxyIp = res.ip.trim();
+          updateView();
+          if (rt.openPageName) rerenderPage();
+        }
+      }).catch(() => {});
+    } catch (e) {
+      if (op !== rt.opSeq) return;
+      rt.busy = false;
+      rt.status = 'disconnected';
+      rt.sessionStartedAt = null;
+      rt.proxyIp = null;
+      const msg = humanError(e);
+      logHistory('error', 'Ошибка подключения', msg);
+      persistNow();
+      updateView();
+      showToast(msg);
+      if (rt.openPageName) rerenderPage();
+      refreshRealIp();
+    }
   }
 
-  function disconnect() {
-    clearTimeout(state.connectTimer);
-    state.pending = null;
-    state.status = 'disconnected';
-    state.seconds = 0;
-    state.simTick = 0;
+  async function disconnect() {
+    const core = Desktop.core();
+    if (!core) return;
+    const wasConnected = rt.status === 'connected';
+    const wasActive = wasConnected || rt.status === 'connecting';
+    if (!wasActive) {
+      refreshRealIp();
+      return;
+    }
+    const op = ++rt.opSeq;
+    rt.expectStop = true;
+    let stopErr = null;
+    try {
+      await core.invoke('vpn_stop');
+    } catch (e) {
+      stopErr = e;
+    } finally {
+      rt.expectStop = false;
+      rt.stopGuardUntil = Date.now() + 1500;
+    }
+    if (op !== rt.opSeq) return;
+
+    const view = selectedView();
+    rt.busy = false;
+    rt.status = 'disconnected';
+    rt.sessionStartedAt = null;
+    rt.proxyIp = null;
+    if (wasConnected) logHistory('disconnect', 'Отключение', view ? view.displayName : 'сервер не выбран');
+    if (stopErr) {
+      const msg = humanError(stopErr);
+      logHistory('error', 'Ошибка отключения', msg);
+      showToast(msg);
+    } else {
+      showToast('VPN отключён');
+    }
+    persistNow();
     updateView();
-    persistSoon(true);
-    showToast('VPN отключён');
-    if (openPageName === 'stats') rerenderPage();
+    if (rt.openPageName) rerenderPage();
     refreshRealIp();
   }
 
-  function toggleConnection() {
-    if (state.status === 'connecting') return;
-    if (state.status === 'connected') {
-      disconnect();
+  async function reconnect(reasonNote) {
+    if (rt.status !== 'connected' && rt.status !== 'connecting') return;
+    const core = Desktop.core();
+    if (!core) return;
+    const op = ++rt.opSeq;
+    rt.expectStop = true;
+    try {
+      await core.invoke('vpn_stop');
+    } catch (e) { /* connect сообщит об ошибке, если ядро осталось запущенным */ }
+    finally {
+      rt.expectStop = false;
+      rt.stopGuardUntil = Date.now() + 1500;
+    }
+    if (op !== rt.opSeq) return;
+    rt.busy = false;
+    rt.status = 'disconnected';
+    rt.sessionStartedAt = null;
+    rt.proxyIp = null;
+    updateView();
+    await connect(reasonNote);
+  }
+
+  // Тихая остановка ядра перед сменой активной подписки или её удалением.
+  async function stopForSwitch() {
+    if (rt.status !== 'connected' && rt.status !== 'connecting') return;
+    const core = Desktop.core();
+    const op = ++rt.opSeq;
+    if (core) {
+      rt.expectStop = true;
+      try {
+        await core.invoke('vpn_stop');
+      } catch (e) { /* сбрасываем состояние локально */ }
+      finally {
+        rt.expectStop = false;
+        rt.stopGuardUntil = Date.now() + 1500;
+      }
+    }
+    if (op !== rt.opSeq) return;
+    rt.busy = false;
+    rt.status = 'disconnected';
+    rt.sessionStartedAt = null;
+    rt.proxyIp = null;
+    persistNow();
+    updateView();
+    refreshRealIp();
+  }
+
+  function onConnectClick() {
+    if (rt.busy) return;
+    if (rt.status === 'connected') disconnect();
+    else connect();
+  }
+
+  function onVpnExit(payload) {
+    if (rt.expectStop || Date.now() < rt.stopGuardUntil) return;
+    if (rt.status !== 'connected' && rt.status !== 'connecting') return;
+    const p = payload && typeof payload === 'object' ? payload : {};
+    const msg = p.message ? String(p.message) : '';
+    rt.opSeq += 1;
+    rt.busy = false;
+    rt.status = 'disconnected';
+    rt.sessionStartedAt = null;
+    rt.proxyIp = null;
+    logHistory('error', 'Соединение прервано', msg || 'ядро завершилось');
+    persistNow();
+    updateView();
+    showToast(`Соединение прервано: ${msg || 'ядро завершилось'}`);
+    if (rt.openPageName) rerenderPage();
+    refreshRealIp();
+  }
+
+  /* ============================================================
+     Ядро, режим, сортировка
+     ============================================================ */
+
+  function setCore(core) {
+    if (core !== 'xray' && core !== 'singbox') return;
+    if (state.settings.core === core) return;
+    state.settings.core = core;
+    let switchedMode = false;
+    if (core === 'xray' && state.settings.mode === 'tun') {
+      state.settings.mode = 'proxy';
+      switchedMode = true;
+    }
+    persistNow();
+    updateView();
+    if (rt.openPageName === 'settings') rerenderPage();
+    if (rt.status === 'connected' || rt.status === 'connecting') {
+      reconnect('ядро изменено');
+    } else {
+      showToast(switchedMode ? 'Ядро: Xray · Режим: Прокси' : `Ядро: ${coreLabel(core)}`);
+    }
+  }
+
+  function setMode(mode) {
+    if (mode !== 'proxy' && mode !== 'tun') return;
+    if (mode === 'tun' && !rt.appInfo.admin) {
+      showToast('TUN-режим требует прав администратора. Перезапустите приложение от имени администратора.');
       return;
     }
-    const l = current();
-    state.ping = l.ping;
-    state.down = l.speed;
-    state.up = l.up;
-    state.sessions += 1;
-    startConnecting({
-      reset: true,
-      toastText: `Подключено: ${l.city} · ${l.ping} мс`,
-      delay: 1150,
-    });
-  }
-
-  function selectLocation(id) {
-    const l = LOCATIONS.find((x) => x.id === id);
-    if (!l || l.id === state.locId) return;
-
-    state.locId = l.id;
-    paintLocation();
-
-    if (state.status === 'connected') {
-      state.down = l.speed;
-      state.up = l.up;
-      state.ping = l.ping;
-      startConnecting({
-        reset: false,
-        toastText: `Локация изменена: ${l.city} · ${l.ping} мс`,
-        delay: 800,
-      });
-    } else if (state.status === 'connecting') {
-      const reset = state.pending ? state.pending.reset : true;
-      startConnecting({
-        reset,
-        toastText: reset ? `Подключено: ${l.city} · ${l.ping} мс` : `Локация изменена: ${l.city} · ${l.ping} мс`,
-        delay: 850,
-      });
-    } else {
-      state.ping = l.ping;
-      state.down = l.speed;
-      state.up = l.up;
-      updateView();
-      showToast(`Локация: ${l.city} · ${l.ping} мс`);
+    if (state.settings.mode === mode) return;
+    state.settings.mode = mode;
+    let switchedCore = false;
+    if (mode === 'tun' && state.settings.core === 'xray') {
+      state.settings.core = 'singbox';
+      switchedCore = true;
     }
-    persistSoon();
-    if (isMobile()) window.scrollTo({ top: 0, behavior: 'smooth' });
-  }
-
-  /* ============================================================
-     План и трафик
-     ============================================================ */
-
-  function paintPlanUsage() {
-    els.sidebarUsed.textContent = fmt1(state.planUsed);
-    const pct = clamp(state.planUsed, 0, 100);
-    els.usageFill.style.width = `${pct.toFixed(1)}%`;
-    els.usageBar.setAttribute('aria-valuenow', pct.toFixed(1));
-
-    const pfUsed = document.getElementById('pfUsed');
-    if (pfUsed) pfUsed.textContent = fmt1(state.planUsed);
-    const pfUsed2 = document.getElementById('pfUsed2');
-    if (pfUsed2) pfUsed2.textContent = fmt1(state.planUsed);
-    const pfFill = document.getElementById('pfFill');
-    if (pfFill) pfFill.style.width = `${pct.toFixed(1)}%`;
-    const pfBar = document.getElementById('pfBar');
-    if (pfBar) pfBar.setAttribute('aria-valuenow', pct.toFixed(1));
-  }
-
-  /* ============================================================
-     Живые показатели (демо-симуляция) и часы сеанса
-     ============================================================ */
-
-  function simulateStep() {
-    if (state.status !== 'connected') return;
-    const l = current();
-
-    state.down = clamp(state.down + (l.speed - state.down) * 0.4 + (Math.random() - 0.5) * l.speed * 0.14, l.speed * 0.74, l.speed * 1.24);
-    state.up = clamp(state.up + (l.up - state.up) * 0.4 + (Math.random() - 0.5) * l.up * 0.16, l.up * 0.74, l.up * 1.24);
-    state.ping = clamp(state.ping + (Math.random() - 0.5) * 1.6, Math.max(4, l.ping * 0.9), l.ping * 1.12);
-
-    const addDown = state.down * SIM_STEP / 8 / 1024;
-    const addUp = state.up * SIM_STEP / 8 / 1024;
-    const addGb = addDown + addUp;
-    state.planUsed = Math.min(100, state.planUsed + addGb);
-    state.sessionDownGb += addDown;
-    state.sessionUpGb += addUp;
-    state.simTick += 1;
-
-    const todayKey = dateKey(new Date());
-    const today = state.week && state.week.find((d) => d.date === todayKey);
-    if (today) today.gb += addGb;
-
+    persistNow();
     updateView();
-    if (openPageName === 'stats') rerenderPage();
-    persistThrottled();
-  }
-
-  function startClock() {
-    setInterval(() => {
-      if (state.status !== 'connected') return;
-      state.seconds += 1;
-      els.timer.textContent = fmtTime(state.seconds);
-      const stTimer = document.getElementById('stTimer');
-      if (stTimer) stTimer.textContent = fmtTime(state.seconds);
-      persistThrottled();
-    }, 1000);
-    setInterval(simulateStep, SIM_STEP * 1000);
-  }
-
-  /* ============================================================
-     Реальный TCP-замер задержки (Rust: net_probe)
-     ============================================================ */
-
-  async function probeLocations(targets) {
-    const core = Desktop.core();
-    if (!core) {
-      // Браузерный предпросмотр без Rust: правдоподобная имитация.
-      await sleep(700);
-      return targets.map((t) => {
-        const l = LOCATIONS.find((x) => x.id === t.id);
-        const jitter = Math.round((Math.random() - 0.5) * 8);
-        return { id: t.id, ms: Math.max(6, l.ping + jitter), addr: null, error: null };
-      });
-    }
-    try {
-      const results = await core.invoke('net_probe', { targets });
-      return Array.isArray(results) ? results : [];
-    } catch (e) {
-      return targets.map((t) => ({ id: t.id, ms: null, addr: null, error: String(e) }));
-    }
-  }
-
-  function applyProbeResults(results) {
-    let ok = 0;
-    for (const r of results) {
-      if (!r || typeof r.id !== 'string' || !Number.isFinite(r.ms)) continue;
-      const l = LOCATIONS.find((x) => x.id === r.id);
-      if (!l) continue;
-      l.ping = Math.max(1, Math.round(r.ms));
-      state.pings[l.id] = l.ping;
-      if (l.id === state.locId) {
-        state.ping = l.ping;
-        state.down = l.speed;
-        state.up = l.up;
-      }
-      ok += 1;
-    }
-    return ok;
-  }
-
-  async function runPingTest() {
-    if (state.pinging) return;
-    const target = current();
-    state.pinging = true;
-    els.pingBtn.disabled = true;
-    els.pingBtn.classList.add('is-busy');
-    els.pingBtn.textContent = 'Проверяем…';
-
-    const results = await probeLocations([{ id: target.id, host: target.host, port: target.port }]);
-    const r = results[0] || { ms: null };
-
-    state.pinging = false;
-    els.pingBtn.disabled = false;
-    els.pingBtn.classList.remove('is-busy');
-    els.pingBtn.textContent = 'Тест пинга';
-
-    if (Number.isFinite(r.ms)) {
-      const result = Math.max(1, Math.round(r.ms));
-      target.ping = result;
-      state.pings[target.id] = result;
-      if (state.locId === target.id) state.ping = result;
-      paintLocation();
-      updateView();
-      persistSoon();
-      showToast(`Пинг: ${target.city} — ${result} мс${r.addr ? ' · ' + r.addr : ''}`);
+    if (rt.openPageName === 'settings') rerenderPage();
+    if (rt.status === 'connected' || rt.status === 'connecting') {
+      reconnect('режим изменён');
+    } else if (switchedCore) {
+      showToast('Для TUN выбрано ядро sing-box');
     } else {
-      showToast(`Пинг: ${target.city} — узел не ответил`);
+      showToast(`Режим: ${modeLabel(mode)}`);
     }
-    if (openPageName === 'stats') rerenderPage();
   }
 
-  async function runProbeAll(btn) {
-    if (state.probingAll) return;
-    state.probingAll = true;
-    if (btn) { btn.disabled = true; btn.classList.add('is-busy'); }
-    const targets = LOCATIONS.map((l) => ({ id: l.id, host: l.host, port: l.port }));
-    const results = await probeLocations(targets);
-    const ok = applyProbeResults(results);
-    state.probingAll = false;
-    if (btn) { btn.disabled = false; btn.classList.remove('is-busy'); }
-    if (ok > 0) {
-      paintLocation();
-      updateView();
-      persistSoon();
-      showToast(`Проверено узлов: ${ok} из ${LOCATIONS.length}`);
-    } else {
-      showToast('Не удалось измерить задержку: нет ответа от узлов');
-    }
-    if (openPageName === 'stats') rerenderPage();
+  function setSort(mode) {
+    if (!SORT_MODES.includes(mode) || state.sortMode === mode) return;
+    state.sortMode = mode;
+    persistNow();
+    renderServers();
+    if (rt.openPageName) rerenderPage();
   }
 
-  function resetPings() {
-    state.pings = {};
-    for (const l of LOCATIONS) l.ping = BASE_PING[l.id];
-    state.ping = current().ping;
-    paintLocation();
-    updateView();
-    persistSoon();
-    showToast('Замеры задержки сброшены');
-    if (openPageName === 'stats') rerenderPage();
+  function setSubAutoUpdate(value) {
+    const v = AUTO_HOURS.includes(Number(value)) ? Number(value) : 0;
+    state.settings.subAutoUpdate = v;
+    persistNow();
+    renderBundle();
+    showToast(`Автообновление подписок: ${subAutoLabel(v)}`);
+    if (v > 0) setTimeout(() => { runSubAutoUpdate(); }, 1200);
   }
 
   /* ============================================================
-     Внешний IP (только когда VPN отключён)
+     Поповеры-меню
      ============================================================ */
 
-  async function refreshRealIp() {
-    const ctrl = new AbortController();
-    const timer = setTimeout(() => ctrl.abort(), 4500);
-    try {
-      const res = await fetch('https://api.ipify.org?format=json', { signal: ctrl.signal, cache: 'no-store' });
-      if (!res.ok) throw new Error('http ' + res.status);
-      const data = await res.json();
-      if (data && typeof data.ip === 'string' && data.ip.length >= 7 && data.ip.length <= 45) {
-        state.realIp = data.ip;
-        if (state.status === 'disconnected') updateView();
+  const CHECK_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg>';
+
+  function popItem(action, label, opts = {}) {
+    const disabled = !!opts.disabled;
+    return `<button class="pop-item" type="button" role="menuitem" data-pop="${esc(action)}"${disabled ? ' disabled aria-disabled="true"' : ''}>` +
+      `<span class="pop-check" aria-hidden="true">${opts.checked ? CHECK_SVG : ''}</span>` +
+      `<span class="pop-text">${esc(label)}</span>` +
+      `${opts.hint ? `<span class="pop-hint">${esc(opts.hint)}</span>` : ''}</button>`;
+  }
+
+  function sortPopItems() {
+    const sort = state.sortMode;
+    return '<div class="pop-label">Сортировка</div>' +
+      popItem('sort:ping', 'По задержке', { checked: sort === 'ping' }) +
+      popItem('sort:name', 'По названию', { checked: sort === 'name' }) +
+      popItem('sort:protocol', 'По протоколу', { checked: sort === 'protocol' });
+  }
+
+  const POPOVERS = {
+    servers() {
+      return popItem('probe-all', 'Проверить все серверы') +
+        popItem('reset-pings', 'Сбросить замеры') +
+        '<div class="pop-sep" role="separator"></div>' +
+        sortPopItems();
+    },
+    bundle() {
+      return popItem('open-add-sub', 'Добавить подписку') +
+        popItem('page:subscriptions', 'Управление подписками') +
+        popItem('refresh-sub', 'Обновить подписку') +
+        popItem('page:history', 'История') +
+        '<div class="pop-sep" role="separator"></div>' +
+        sortPopItems();
+    },
+    protocol() {
+      const core = state.settings.core;
+      const mode = state.settings.mode;
+      const admin = !!rt.appInfo.admin;
+      return '<div class="pop-label">Ядро</div>' +
+        popItem('core:xray', 'Xray', { checked: core === 'xray' }) +
+        popItem('core:singbox', 'sing-box', { checked: core === 'singbox' }) +
+        '<div class="pop-sep" role="separator"></div>' +
+        '<div class="pop-label">Режим</div>' +
+        popItem('mode:proxy', 'Прокси', { checked: mode === 'proxy' }) +
+        popItem('mode:tun', 'TUN', { checked: mode === 'tun', disabled: !admin, hint: !admin ? 'нужен админ' : '' });
+    },
+  };
+
+  function positionPopover(anchor) {
+    const r = anchor.getBoundingClientRect();
+    const p = els.popover;
+    const pw = p.offsetWidth;
+    const ph = p.offsetHeight;
+    let left = r.right - pw;
+    if (left < 8) left = 8;
+    if (left + pw > window.innerWidth - 8) left = Math.max(8, window.innerWidth - pw - 8);
+    let top = r.bottom + 6;
+    if (top + ph > window.innerHeight - 8) top = Math.max(8, r.top - ph - 6);
+    p.style.left = `${Math.round(left)}px`;
+    p.style.top = `${Math.round(top)}px`;
+  }
+
+  function closePopover(refocus) {
+    if (!rt.pop) return;
+    const anchor = rt.pop.anchor;
+    rt.pop = null;
+    els.popover.hidden = true;
+    els.popover.innerHTML = '';
+    if (anchor) anchor.setAttribute('aria-expanded', 'false');
+    if (refocus && anchor && typeof anchor.focus === 'function') anchor.focus({ preventScroll: true });
+  }
+
+  function openPopover(anchor, name) {
+    closePopover();
+    const builder = POPOVERS[name];
+    if (!builder) return;
+    els.popover.innerHTML = builder();
+    els.popover.hidden = false;
+    rt.pop = { anchor, name };
+    anchor.setAttribute('aria-expanded', 'true');
+    positionPopover(anchor);
+    const first = els.popover.querySelector('.pop-item:not([disabled])');
+    if (first) first.focus({ preventScroll: true });
+  }
+
+  function toggleMenu(btn) {
+    const name = btn.dataset.menu;
+    if (!name) return;
+    if (rt.pop && rt.pop.anchor === btn) {
+      closePopover(true);
+      return;
+    }
+    openPopover(btn, name);
+  }
+
+  function onPopoverClick(item) {
+    if (!item || item.disabled) return;
+    const action = item.dataset.pop || '';
+    if (action.startsWith('sort:')) {
+      closePopover(true);
+      setSort(action.slice(5));
+      return;
+    }
+    closePopover();
+    if (action.startsWith('page:')) { openPage(action.slice(5)); return; }
+    if (action.startsWith('core:')) { setCore(action.slice(5)); return; }
+    if (action.startsWith('mode:')) { setMode(action.slice(5)); return; }
+    if (action === 'probe-all') { probeAll(); return; }
+    if (action === 'reset-pings') { resetPings(); return; }
+    if (action === 'refresh-sub') { refreshActiveSub(); return; }
+    if (action === 'open-add-sub') { openSubModal(); return; }
+  }
+
+  /* ============================================================
+     Переключатели настроек
+     ============================================================ */
+
+  async function setToggle(key, value) {
+    const on = !!value;
+
+    if (key.startsWith('routing.')) {
+      const sub = key.slice(8);
+      if (!['bypassLan', 'bypassRu', 'blockAds'].includes(sub)) return;
+      if (state.settings.routing[sub] === on) return;
+      state.settings.routing[sub] = on;
+      persistNow();
+      if (rt.status === 'connected' || rt.status === 'connecting') {
+        reconnect('маршрутизация изменена');
+      } else {
+        showToast('Маршрутизация обновлена');
       }
-    } catch (e) { /* офлайн — в чипе останется «—» */ }
-    finally { clearTimeout(timer); }
+      if (rt.openPageName === 'settings') rerenderPage();
+      return;
+    }
+
+    if (key === 'autostart') {
+      const core = Desktop.core();
+      if (!core) {
+        showToast('Доступно в настольной версии');
+        return;
+      }
+      try {
+        const actual = await core.invoke('autostart_set', { enabled: on });
+        state.settings.autostart = !!actual;
+        showToast(state.settings.autostart ? 'Автозапуск включён' : 'Автозапуск выключен');
+        persistNow();
+      } catch (e) {
+        showToast(`Не удалось изменить автозапуск: ${humanError(e)}`);
+      }
+      if (rt.openPageName === 'settings') rerenderPage();
+      return;
+    }
+
+    if (key === 'closeToTray') {
+      state.settings.closeToTray = on;
+      persistNow();
+      if (rt.openPageName === 'settings') rerenderPage();
+      showToast(on ? 'Закрытие окна: свернуть в трей' : 'Закрытие окна: выход из приложения');
+      return;
+    }
+
+    if (key === 'toasts') {
+      state.settings.toasts = on;
+      persistNow();
+      if (rt.openPageName === 'settings') rerenderPage();
+      if (on) showToast('Всплывающие уведомления включены');
+      return;
+    }
+
+    if (key === 'coreAutoUpdate') {
+      state.settings.coreAutoUpdate = on;
+      persistNow();
+      if (rt.openPageName === 'settings') rerenderPage();
+      showToast(on ? 'Автообновление ядер включено' : 'Автообновление ядер выключено');
+      if (on) setTimeout(() => { runCoreAutoUpdate(); }, 1500);
+    }
   }
 
   /* ============================================================
-     Тосты
-     ============================================================ */
-
-  function showToast(message, force) {
-    if (!state.settings.toasts && !force) return;
-    els.toast.textContent = message;
-    els.toast.classList.add('is-visible');
-    clearTimeout(state.toastTimer);
-    state.toastTimer = setTimeout(() => els.toast.classList.remove('is-visible'), 2600);
-  }
-
-  /* ============================================================
-     Внутренние страницы
+     Страница «Статистика»
      ============================================================ */
 
   function renderStats() {
-    const l = current();
-    const p = protocol();
-    const connected = state.status === 'connected';
-    const todayKey = dateKey(new Date());
-    const maxGb = Math.max(1, ...state.week.map((d) => d.gb));
-    const weekTotal = state.week.reduce((s, d) => s + d.gb, 0);
-    const avgPing = Math.round(LOCATIONS.reduce((s, x) => s + x.ping, 0) / LOCATIONS.length);
+    const sub = activeSub();
+    const view = selectedView();
+    const ping = selectedPing();
+    const connected = rt.status === 'connected';
+    const connecting = rt.status === 'connecting';
+    const statusLabel = connected ? 'Защищено' : connecting ? 'Подключение' : 'Не защищено';
+    const ui = sub ? sub.userinfo : null;
+    const used = usedBytes(ui);
+    const hasTotal = !!(ui && ui.total > 0);
+    const core = state.settings.core;
+    const coreVer = coreVersion(core);
+    const extIp = connected ? (rt.proxyIp || '—') : connecting ? '—' : (rt.realIp || '—');
+    const proxyText = connected && state.settings.mode === 'proxy' ? `127.0.0.1:${HTTP_PORT}` : 'выключен';
 
-    const bars = state.week.map((d) => {
-      const dt = new Date(d.date + 'T12:00:00');
-      const raw = dt.toLocaleDateString('ru-RU', { weekday: 'short' }).replace('.', '');
-      const day = raw ? raw.charAt(0).toUpperCase() + raw.slice(1) : '';
-      const h = d.gb > 0 ? Math.max(5, Math.round((d.gb / maxGb) * 100)) : 2;
-      const today = d.date === todayKey;
-      return `<div class="week-col${today ? ' is-today' : ''}" title="${fmtDateShort(d.date)}: ${fmt1(d.gb)} ГБ">
-        <span class="week-val">${fmt1(d.gb)}</span>
-        <div class="week-bar"><i style="height:${h}%"></i></div>
-        <span class="week-day">${day}</span>
-      </div>`;
-    }).join('');
+    const trafficText = hasTotal ? `использовано ${formatBytes(used)} из ${formatBytes(ui.total)}` : 'провайдер не сообщает';
+    const trafficNote = hasTotal ? `отдано ${formatBytes(ui.upload)} · получено ${formatBytes(ui.download)}` : '';
+    const trafficDd = trafficNote
+      ? `<dd>${esc(trafficText)}<br><span class="stat-note">${esc(trafficNote)}</span></dd>`
+      : `<dd class="muted">${esc(trafficText)}</dd>`;
+
+    const expiresText = ui && ui.expire > 0 ? expiryShort(ui.expire) : '—';
+    const subType = sub ? (sub.kind === 'url' ? 'URL-адрес' : 'вставленные ссылки') : '—';
+
+    const pingDisabled = !view || rt.probing;
 
     return `<div class="page-inner">
       <div class="stat-grid">
-        <article class="stat-card"><span class="stat-label">Время сеанса</span><strong class="stat-value" id="stTimer">${fmtTime(state.seconds)}</strong><span class="stat-note">${connected ? 'Текущее подключение' : 'VPN не подключён'}</span></article>
-        <article class="stat-card"><span class="stat-label">Задержка</span><strong class="stat-value">${connected ? Math.round(state.ping) : l.ping} <em>мс</em></strong><span class="stat-note">${esc(l.city)} · TCP-замер до узла</span></article>
-        <article class="stat-card"><span class="stat-label">Скорость</span><strong class="stat-value">${connected ? fmt1(state.down) : '—'} <em>Мбит/с</em></strong><span class="stat-note">Отдача: ${connected ? fmt1(state.up) + ' Мбит/с' : '—'}</span></article>
-        <article class="stat-card"><span class="stat-label">Трафик за месяц</span><strong class="stat-value">${fmt1(state.planUsed)} <em>ГБ</em></strong><span class="stat-note">из ${PLAN.limitGb} ГБ · тариф ${esc(PLAN.name)}</span></article>
+        <article class="stat-card">
+          <span class="stat-label">Время сеанса</span>
+          <strong class="stat-value" id="stTimer">${fmtTime(sessionSeconds())}</strong>
+          <span class="stat-note">${connected ? 'Текущее подключение' : 'VPN не подключён'}</span>
+        </article>
+        <article class="stat-card">
+          <span class="stat-label">Задержка</span>
+          <strong class="stat-value">${ping != null ? ping : '—'} <em>мс</em></strong>
+          <span class="stat-note">${view ? esc(view.displayName) : 'Сервер не выбран'}</span>
+        </article>
+        <article class="stat-card">
+          <span class="stat-label">Ядро</span>
+          <strong class="stat-value">${esc(coreLabel(core))}</strong>
+          <span class="stat-note">${coreVer ? `${esc(coreVer)}` : 'не найдено'}</span>
+        </article>
+        <article class="stat-card">
+          <span class="stat-label">Трафик подписки</span>
+          <strong class="stat-value">${hasTotal ? esc(formatBytes(used)) : '—'}</strong>
+          <span class="stat-note">${hasTotal ? `из ${esc(formatBytes(ui.total))}` : 'провайдер не сообщает'}</span>
+        </article>
       </div>
-      <section class="stat-panel" aria-label="Трафик за неделю">
-        <header class="panel-head"><h3>Трафик за 7 дней</h3><span>${fmt1(weekTotal)} ГБ всего</span></header>
-        <div class="week-chart">${bars}</div>
-      </section>
-      <section class="stat-panel" aria-label="Сводка">
-        <header class="panel-head"><h3>Сводка</h3><span>${LOCATIONS.length} локаций</span></header>
+
+      <section class="stat-panel" aria-label="Текущее соединение">
+        <header class="panel-head"><h3>Текущее соединение</h3><span>${statusLabel}</span></header>
         <dl class="kv">
-          <div><dt>Сессий за неделю</dt><dd>${state.sessions}</dd></div>
-          <div><dt>Средний пинг по локациям</dt><dd>${avgPing} мс</dd></div>
-          <div><dt>Текущая локация</dt><dd>${esc(l.city)}, ${l.code}</dd></div>
-          <div><dt>Протокол</dt><dd>${esc(p.label)}</dd></div>
-          <div><dt>Kill Switch</dt><dd>${state.killSwitch ? 'включён' : 'выключен'}</dd></div>
+          <div><dt>Статус</dt><dd>${statusLabel}</dd></div>
+          <div><dt>Сервер</dt><dd>${view ? esc(view.displayName) : '—'}</dd></div>
+          <div><dt>Протокол</dt><dd>${view ? esc(view.protocolLabel) : '—'}</dd></div>
+          <div><dt>Ядро</dt><dd class="mono">${esc(coreLabel(core))} · ${coreVer ? esc(coreVer) : 'не найдено'}</dd></div>
+          <div><dt>Режим</dt><dd>${esc(modeLabel(state.settings.mode))}</dd></div>
+          <div><dt>Внешний IP</dt><dd class="mono">${esc(extIp)}</dd></div>
+          <div><dt>Системный прокси</dt><dd class="mono">${proxyText}</dd></div>
+        </dl>
+        <div class="page-actions page-actions--left">
+          <button class="btn-ghost" type="button" data-action="ping-selected"${pingDisabled ? ' disabled' : ''}>${rt.probing ? 'Проверяем…' : 'Проверить задержку'}</button>
+        </div>
+      </section>
+
+      <section class="stat-panel" aria-label="Подписка">
+        <header class="panel-head"><h3>Подписка</h3><span>${sub ? esc(sub.name) : 'не добавлена'}</span></header>
+        <dl class="kv">
+          <div><dt>Название</dt><dd>${sub ? esc(sub.name) : '—'}</dd></div>
+          <div><dt>Тип</dt><dd>${subType}</dd></div>
+          <div><dt>Серверов</dt><dd>${sub ? esc(String(sub.count)) : '—'}</dd></div>
+          <div><dt>Обновлена</dt><dd>${sub && sub.updatedAt ? fmtDateTime(sub.updatedAt) : '—'}</dd></div>
+          <div><dt>Трафик</dt>${trafficDd}</div>
+          <div><dt>Истекает</dt><dd>${esc(expiresText)}</dd></div>
         </dl>
       </section>
     </div>`;
   }
 
-  function switchHtml(key, checked, label) {
-    return `<button class="switch" type="button" role="switch" aria-checked="${checked}" aria-label="${esc(label)}" data-set-toggle="${key}"><i aria-hidden="true"></i></button>`;
+  /* ============================================================
+     Страница «Настройки»
+     ============================================================ */
+
+  function switchHtml(key, checked, label, disabled) {
+    return `<button class="switch" type="button" role="switch" aria-checked="${checked ? 'true' : 'false'}" aria-label="${esc(label)}" data-set-toggle="${esc(key)}"${disabled ? ' disabled' : ''}><i aria-hidden="true"></i></button>`;
+  }
+
+  function sourcePill(source) {
+    if (source === 'user') return '<span class="pill pill--ok">обновлённое</span>';
+    if (source === 'bundled') return '<span class="pill pill--muted">встроенное</span>';
+    return '';
+  }
+
+  function renderCoreRow(key) {
+    const label = coreLabel(key);
+    const cs = rt.coresStatus && rt.coresStatus[key] ? rt.coresStatus[key] : null;
+    const chk = rt.coresCheck && rt.coresCheck[key] ? rt.coresCheck[key] : null;
+    const current = cs && typeof cs.current === 'string' ? cs.current : '';
+    const updating = rt.updatingCore === key;
+
+    let checkPill = '';
+    if (chk) {
+      checkPill = chk.hasUpdate
+        ? `<span class="pill pill--ok">доступно ${esc(chk.latest || '')}</span>`
+        : '<span class="pill pill--muted">актуально</span>';
+    }
+    const updateBtn = chk && chk.hasUpdate
+      ? `<button class="btn-ghost" type="button" data-action="core-update" data-core="${key}"${rt.updatingCore ? ' disabled' : ''}>${updating ? 'Обновление…' : `Обновить ${esc(label)}`}</button>`
+      : '';
+
+    return `<div class="set-row set-row--cores">
+      <div class="set-info">
+        <strong>${esc(label)}</strong>
+        <span class="set-inline"><span class="core-version">${esc(current || 'не найдено')}</span>${cs && current ? sourcePill(cs.source) : ''}${checkPill}</span>
+      </div>
+      <div class="set-row-actions">${updateBtn}</div>
+    </div>`;
   }
 
   function renderSettings() {
     const s = state.settings;
-    const segs = PROTOCOLS.map((p) => `<button class="seg-btn${p.id === state.protocol ? ' is-active' : ''}" type="button" data-set-protocol="${p.id}" aria-pressed="${p.id === state.protocol}">${esc(p.label)}</button>`).join('');
+    const admin = !!rt.appInfo.admin;
+    const busy = rt.busy;
+    const core = s.core;
+    const mode = s.mode;
+
+    const segCore =
+      `<button class="seg-btn${core === 'xray' ? ' is-active' : ''}" type="button" data-set-core="xray" aria-pressed="${core === 'xray'}"${busy ? ' disabled' : ''}>Xray</button>` +
+      `<button class="seg-btn${core === 'singbox' ? ' is-active' : ''}" type="button" data-set-core="singbox" aria-pressed="${core === 'singbox'}"${busy ? ' disabled' : ''}>sing-box</button>`;
+    const segMode =
+      `<button class="seg-btn${mode === 'proxy' ? ' is-active' : ''}" type="button" data-set-mode="proxy" aria-pressed="${mode === 'proxy'}"${busy ? ' disabled' : ''}>Прокси</button>` +
+      `<button class="seg-btn${mode === 'tun' ? ' is-active' : ''}" type="button" data-set-mode="tun" aria-pressed="${mode === 'tun'}"${(!admin || busy) ? ' disabled' : ''}>TUN</button>`;
+
+    const autoOpts = [[0, 'выключено'], [1, 'каждый час'], [6, 'каждые 6 часов'], [12, 'каждые 12 часов'], [24, 'раз в сутки']]
+      .map(([v, label]) => `<option value="${v}"${Number(s.subAutoUpdate) === v ? ' selected' : ''}>${label}</option>`)
+      .join('');
+
+    const rulesKnown = !!rt.coresStatus;
+    const rulesOk = !!(rulesKnown && rt.coresStatus.rules && rt.coresStatus.rules.available);
+    const rulesText = !rulesKnown ? '—' : (rulesOk ? 'встроены' : 'не найдены');
+    const adminControl = admin
+      ? '<span class="pill pill--ok">есть</span>'
+      : `<div class="set-row-actions"><span class="pill pill--muted">нет</span><button class="btn-ghost" type="button" data-action="elevate">Перезапустить от имени администратора</button></div>`;
+
     return `<div class="page-inner">
-      <section class="set-group" aria-label="Система">
-        <h3 class="set-title">Система</h3>
-        <div class="set-row"><div class="set-info"><strong>Автозапуск при входе в Windows</strong><span>Запускать «Штиль» автоматически после входа в систему${Desktop.core() ? '' : ' · работает в exe-версии'}</span></div>${switchHtml('autostart', s.autostart, 'Автозапуск при входе в Windows')}</div>
-        <div class="set-row"><div class="set-info"><strong>Сворачивать в трей при закрытии</strong><span>Кнопка закрытия прячет окно, приложение остаётся в трее</span></div>${switchHtml('closeToTray', s.closeToTray, 'Сворачивать в трей при закрытии')}</div>
-        <div class="set-row"><div class="set-info"><strong>Обновления</strong><span id="setUpdNote">${esc(updaterSummary())}</span></div><button class="btn-ghost" type="button" data-action="open-updates">Проверить</button></div>
-      </section>
       <section class="set-group" aria-label="Соединение">
         <h3 class="set-title">Соединение</h3>
-        <div class="set-row"><div class="set-info"><strong>Kill Switch</strong><span>Блокировать трафик при обрыве туннеля</span></div>${switchHtml('killSwitch', state.killSwitch, 'Kill Switch')}</div>
-        <div class="set-row set-row--seg"><div class="set-info"><strong>Протокол</strong><span>Применяется к текущему и новым подключениям</span></div><div class="seg" role="group" aria-label="Протокол">${segs}</div></div>
+        <div class="set-row set-row--seg">
+          <div class="set-info"><strong>Ядро</strong><span>Движок, через который идёт трафик</span></div>
+          <div class="seg" role="group" aria-label="Ядро">${segCore}</div>
+        </div>
+        <div class="set-row set-row--seg">
+          <div class="set-info"><strong>Режим</strong><span>${mode === 'tun' ? 'Весь трафик Windows через sing-box' : 'Системный прокси для приложений'}${admin ? '' : '<br><span class="warn">TUN требует прав администратора</span>'}</span></div>
+          <div class="seg" role="group" aria-label="Режим">${segMode}</div>
+        </div>
+        <p class="set-note">Системный прокси 127.0.0.1:20809 — весь трафик приложений идёт через выбранное ядро без прав администратора. TUN направляет весь трафик Windows через sing-box и требует прав администратора.</p>
+        <div class="set-row">
+          <div class="set-info"><strong>Обход локальных сетей</strong><span>Не отправлять трафик в VPN к локальным сетям (192.168.x, 10.x, 127.x)</span></div>
+          ${switchHtml('routing.bypassLan', !!s.routing.bypassLan, 'Обход локальных сетей')}
+        </div>
+        <div class="set-row">
+          <div class="set-info"><strong>Обход России</strong><span>Открывать сайты и IP России напрямую</span></div>
+          ${switchHtml('routing.bypassRu', !!s.routing.bypassRu, 'Обход России')}
+        </div>
+        <div class="set-row">
+          <div class="set-info"><strong>Блокировка рекламы</strong><span>Блокировать рекламные домены (geoip/geosite правила)</span></div>
+          ${switchHtml('routing.blockAds', !!s.routing.blockAds, 'Блокировка рекламы')}
+        </div>
       </section>
-      <section class="set-group" aria-label="Интерфейс">
-        <h3 class="set-title">Интерфейс</h3>
-        <div class="set-row"><div class="set-info"><strong>Всплывающие уведомления</strong><span>Короткие сообщения внизу экрана</span></div>${switchHtml('toasts', s.toasts, 'Всплывающие уведомления')}</div>
-        <div class="set-row"><div class="set-info"><strong>Компактная карточка подписки</strong><span>Сворачивать блок «Штиль Премиум» в колонке серверов</span></div>${switchHtml('bundleCollapsed', state.bundleCollapsed, 'Сворачивать подписку')}</div>
-      </section>
-      <section class="set-group" aria-label="Данные">
-        <h3 class="set-title">Данные</h3>
-        <div class="set-row"><div class="set-info"><strong>Сбросить настройки</strong><span>Вернуть переключатели к значениям по умолчанию</span></div><button class="btn-ghost" type="button" data-action="reset-settings">Сбросить</button></div>
-        <div class="set-row"><div class="set-info"><strong>Очистить статистику</strong><span>Обнулить недельную историю трафика</span></div><button class="btn-ghost" type="button" data-action="reset-stats">Очистить</button></div>
-      </section>
-    </div>`;
-  }
 
-  function renderProfile() {
-    const pct = clamp(state.planUsed, 0, 100).toFixed(1);
-    return `<div class="page-inner">
-      <section class="profile-card">
-        <div class="profile-avatar" aria-hidden="true">АК</div>
-        <div class="profile-id"><strong>${esc(PLAN.owner)}</strong><span>${esc(PLAN.handle)} · ID подписки ${SUB_ID}</span></div>
-        <span class="profile-plan">${esc(PLAN.name)}</span>
+      <section class="set-group" aria-label="Обновления">
+        <h3 class="set-title">Обновления</h3>
+        <div class="set-row set-row--seg">
+          <div class="set-info"><strong>Автообновление подписок</strong><span>Проверять подписки по URL в фоне</span></div>
+          <select class="select" id="setSubAuto" aria-label="Автообновление подписок">${autoOpts}</select>
+        </div>
+        <div class="set-row">
+          <div class="set-info"><strong>Автообновление ядер</strong><span>Проверять GitHub Releases и обновлять Xray и sing-box в фоне, когда VPN отключён</span></div>
+          ${switchHtml('coreAutoUpdate', !!s.coreAutoUpdate, 'Автообновление ядер')}
+        </div>
+        <div class="set-row">
+          <div class="set-info"><strong>Обновление приложения</strong><span id="setUpdNote">${esc(updaterSummary())}</span></div>
+          <button class="btn-ghost" type="button" data-action="open-updates">Проверить</button>
+        </div>
       </section>
-      <section class="stat-panel" aria-label="Тариф и трафик">
-        <header class="panel-head"><h3>Тариф ${esc(PLAN.name)}</h3><span>до ${PLAN.expires}</span></header>
-        <div class="usage-block">
-          <div class="usage-block-head"><span>Трафик в этом месяце</span><span><b id="pfUsed">${fmt1(state.planUsed)}</b> ГБ из ${PLAN.limitGb} ГБ</span></div>
-          <div class="usage-bar usage-bar--lg" id="pfBar" role="progressbar" aria-label="Использовано трафика" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${pct}">
-            <i id="pfFill" style="width:${pct}%"></i>
-            <span class="usage-label"><b id="pfUsed2">${fmt1(state.planUsed)}</b> ГБ / ${PLAN.limitGb} ГБ</span>
+
+      <section class="set-group" aria-label="Ядра и права">
+        <h3 class="set-title">Ядра и права</h3>
+        <div class="set-row">
+          <div class="set-info"><strong>Ядра</strong><span>Обновления Xray и sing-box из GitHub Releases</span></div>
+          <div class="set-row-actions">
+            <button class="btn-ghost" type="button" data-action="cores-check"${rt.checkingCores ? ' disabled' : ''}>${rt.checkingCores ? 'Проверка…' : 'Проверить обновления'}</button>
           </div>
         </div>
-        <dl class="kv">
-          <div><dt>Тариф</dt><dd>${esc(PLAN.name)}</dd></div>
-          <div><dt>Действует до</dt><dd>${PLAN.expires}</dd></div>
-          <div><dt>Осталось дней</dt><dd>${PLAN.daysLeft}</dd></div>
-          <div><dt>Автообновление</dt><dd>каждый час</dd></div>
-          <div><dt>Последнее обновление</dt><dd>${fmtDateTime(state.lastUpdate)}</dd></div>
-          <div><dt>Локаций в подписке</dt><dd>${LOCATIONS.length}</dd></div>
-        </dl>
+        ${renderCoreRow('xray')}
+        ${renderCoreRow('singbox')}
+        <div class="set-row">
+          <div class="set-info"><strong>Правила маршрутизации</strong><span>Наборы geosite и geoip для обхода и блокировки</span></div>
+          <span class="pill ${rulesOk ? 'pill--ok' : 'pill--muted'}">${rulesText}</span>
+        </div>
+        <div class="set-row set-row--wrap">
+          <div class="set-info"><strong>Права администратора</strong><span>Нужны для TUN-режима и изменения системных настроек</span></div>
+          ${adminControl}
+        </div>
       </section>
-      <div class="page-actions page-actions--left">
-        <button class="btn-primary" type="button" data-action="copy-sub-id">Скопировать ID подписки</button>
-        <button class="btn-ghost" type="button" data-action="refresh-sub">Обновить подписку</button>
-      </div>
+
+      <section class="set-group" aria-label="Система">
+        <h3 class="set-title">Система</h3>
+        <div class="set-row">
+          <div class="set-info"><strong>Автозапуск</strong><span>Запускать «Штиль» при входе в Windows</span></div>
+          ${switchHtml('autostart', !!s.autostart, 'Автозапуск')}
+        </div>
+        <div class="set-row">
+          <div class="set-info"><strong>Закрытие окна</strong><span>Сворачивать в трей вместо выхода из приложения</span></div>
+          ${switchHtml('closeToTray', !!s.closeToTray, 'Сворачивать в трей при закрытии')}
+        </div>
+        <div class="set-row">
+          <div class="set-info"><strong>Всплывающие уведомления</strong><span>Короткие сообщения внизу экрана</span></div>
+          ${switchHtml('toasts', !!s.toasts, 'Всплывающие уведомления')}
+        </div>
+      </section>
+
+      <section class="set-group" aria-label="Данные">
+        <h3 class="set-title">Данные</h3>
+        <div class="set-row">
+          <div class="set-info"><strong>Сбросить настройки</strong><span>Вернуть ядро, режим, маршрутизацию и переключатели к значениям по умолчанию</span></div>
+          <button class="btn-ghost" type="button" data-action="reset-settings">Сбросить</button>
+        </div>
+        <div class="set-row">
+          <div class="set-info"><strong>Очистить историю</strong><span>Удалить все записи журнала подключений и событий</span></div>
+          <button class="btn-ghost" type="button" data-action="clear-history">Очистить</button>
+        </div>
+      </section>
     </div>`;
   }
 
-  function renderHistory() {
-    const list = state.updates || DEFAULT_UPDATES;
-    const items = list.map((u) => `<li class="hist-item">
-        <time class="hist-date" datetime="${esc(u.date)}">${fmtDateTime(u.date)}</time>
-        <div class="hist-text"><strong>${esc(u.title)}</strong><span>${esc(u.note)}</span></div>
-      </li>`).join('');
+  /* ============================================================
+     Страница «Профиль»
+     ============================================================ */
+
+  function renderProfile() {
+    const sub = activeSub();
+    if (!sub) {
+      return `<div class="page-inner">
+        <div class="empty-card">
+          <strong>Подписка не добавлена</strong>
+          <p>Добавьте ссылку на подписку или вставьте список ссылок, чтобы выбрать сервер и подключиться.</p>
+          <div class="page-actions">
+            <button class="btn-primary" type="button" data-action="open-add-sub">Добавить подписку</button>
+            <button class="btn-ghost" type="button" data-action="open-subs">Управление подписками</button>
+          </div>
+        </div>
+      </div>`;
+    }
+
+    const ui = sub.userinfo;
+    const used = usedBytes(ui);
+    const hasTotal = !!(ui && ui.total > 0);
+    const pct = hasTotal ? clamp((used / ui.total) * 100, 0, 100) : 0;
+    const exp = ui && ui.expire > 0 ? ui.expire : 0;
+    const source = sub.kind === 'url' ? (hostOf(sub.url) || 'URL-адрес') : 'вставленные ссылки';
+    const autoText = Number(state.settings.subAutoUpdate) > 0 ? `${state.settings.subAutoUpdate} ч.` : 'выключено';
+    const refreshing = rt.refreshing.has(sub.id);
+
+    const trafficBlock = hasTotal
+      ? `<div class="usage-block">
+          <div class="usage-block-head"><span>Использовано трафика</span><span><b>${esc(formatBytes(used))}</b> из ${esc(formatBytes(ui.total))}</span></div>
+          <div class="usage-bar usage-bar--lg" role="progressbar" aria-label="Использовано трафика" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${Math.round(pct)}">
+            <i style="width:${pct.toFixed(1)}%"></i>
+            <span class="usage-label">${esc(formatBytes(used))} / ${esc(formatBytes(ui.total))}</span>
+          </div>
+          ${exp ? `<p class="set-note">${esc(expiryLong(exp))}</p>` : ''}
+        </div>`
+      : '<p class="sub-usage-note">Провайдер не передаёт трафик в заголовке subscription-userinfo</p>';
+
+    const panelNote = hasTotal ? `${formatBytes(used)} из ${formatBytes(ui.total)}` : (exp ? expiryShort(exp) : 'нет данных');
+
     return `<div class="page-inner">
-      <ol class="hist-list">${items || ''}</ol>
-      ${items ? '' : '<p class="hist-empty">Записей пока нет. Обновите подписку, чтобы добавить первую.</p>'}
+      <section class="profile-card">
+        <div class="profile-avatar" aria-hidden="true">${esc(initialsOf(sub.name))}</div>
+        <div class="profile-id">
+          <strong>${esc(sub.name)}</strong>
+          <span>${esc(sub.title || source)} · серверов: ${esc(String(sub.count))}</span>
+        </div>
+        <span class="profile-plan">${exp && isExpired(exp) ? 'Истекла' : 'Активна'}</span>
+      </section>
+
+      <section class="stat-panel" aria-label="Трафик подписки">
+        <header class="panel-head"><h3>Трафик подписки</h3><span>${esc(panelNote)}</span></header>
+        ${trafficBlock}
+      </section>
+
+      <section class="stat-panel" aria-label="Сведения о подписке">
+        <header class="panel-head"><h3>Сведения о подписке</h3><span>${sub.kind === 'url' ? 'URL' : 'ССЫЛКИ'}</span></header>
+        <dl class="kv">
+          <div><dt>Название</dt><dd>${esc(sub.name)}</dd></div>
+          <div><dt>Заголовок провайдера</dt><dd>${sub.title ? esc(sub.title) : '—'}</dd></div>
+          <div><dt>Тип</dt><dd>${sub.kind === 'url' ? 'URL-адрес' : 'вставленные ссылки'}</dd></div>
+          <div><dt>Адрес</dt><dd>${sub.kind === 'url' ? esc(hostOf(sub.url) || '—') : 'вставленные ссылки'}</dd></div>
+          <div><dt>Серверов</dt><dd>${esc(String(sub.count))}</dd></div>
+          <div><dt>Обновлена</dt><dd>${sub.updatedAt ? fmtDateTime(sub.updatedAt) : '—'}</dd></div>
+          <div><dt>Автообновление</dt><dd>${esc(autoText)}</dd></div>
+          <div><dt>Истекает</dt><dd>${exp ? esc(expiryShort(exp)) : '—'}</dd></div>
+        </dl>
+      </section>
+
       <div class="page-actions page-actions--left">
-        <button class="btn-primary" type="button" data-action="refresh-sub">Обновить подписку</button>
+        <button class="btn-primary" type="button" data-action="refresh-sub"${refreshing ? ' disabled' : ''}>${refreshing ? 'Обновление…' : 'Обновить подписку'}</button>
+        <button class="btn-ghost" type="button" data-action="open-subs">Управление подписками</button>
       </div>
     </div>`;
   }
 
   /* ============================================================
-     О приложении и обновления (GitHub Releases + Tauri Updater)
+     Страница «Подписки»
      ============================================================ */
 
-  const updater = { status: 'idle', version: null, notes: null, error: null, percent: 0, downloaded: 0, total: 0 };
+  function renderSubscriptions() {
+    const addBtn = '<button class="btn-primary" type="button" data-action="open-add-sub">Добавить подписку</button>';
+    if (!state.subscriptions.length) {
+      return `<div class="page-inner">
+        <div class="page-actions page-actions--left">${addBtn}</div>
+        <div class="empty-card">
+          <strong>Подписок пока нет</strong>
+          <p>Добавьте ссылку на подписку или вставьте список ссылок</p>
+          <div class="page-actions">${addBtn}</div>
+        </div>
+      </div>`;
+    }
+
+    const items = state.subscriptions.map((sub) => {
+      const active = sub.id === state.activeSubId;
+      const refreshing = rt.refreshing.has(sub.id);
+      const ui = sub.userinfo;
+      const hasTotal = !!(ui && ui.total > 0);
+      const used = usedBytes(ui);
+      const source = sub.kind === 'url' ? (hostOf(sub.url) || 'URL-адрес') : 'вставленные ссылки';
+      const meta = `${source} · серверов: ${sub.count} · обновлена ${sub.updatedAt ? fmtDateTime(sub.updatedAt) : '—'}`;
+      const traffic = hasTotal ? `<span class="sub-meta">${esc(formatBytes(used))} из ${esc(formatBytes(ui.total))}</span>` : '';
+      const sid = esc(sub.id);
+      return `<div class="sub-item${active ? ' is-active' : ''}">
+        <div class="sub-main">
+          <div class="sub-head">
+            <strong class="sub-name">${esc(sub.name)}</strong>
+            ${active ? '<span class="badge">Активна</span>' : ''}
+            <span class="badge badge--muted">${sub.kind === 'url' ? 'URL' : 'ССЫЛКИ'}</span>
+          </div>
+          <span class="sub-meta">${esc(meta)}</span>
+          ${traffic}
+        </div>
+        <div class="sub-actions">
+          ${active ? '' : `<button class="btn-ghost btn-sm" type="button" data-action="sub-activate" data-sub-id="${sid}">Сделать активной</button>`}
+          <button class="btn-ghost btn-sm" type="button" data-action="sub-refresh" data-sub-id="${sid}"${refreshing ? ' disabled' : ''}>${refreshing ? 'Обновление…' : 'Обновить'}</button>
+          <button class="btn-ghost btn-sm" type="button" data-action="sub-rename" data-sub-id="${sid}">Переименовать</button>
+          <button class="btn-ghost btn-sm" type="button" data-action="sub-delete" data-sub-id="${sid}">Удалить</button>
+        </div>
+      </div>`;
+    }).join('');
+
+    return `<div class="page-inner">
+      <div class="page-actions page-actions--left">${addBtn}</div>
+      <div class="sub-list">${items}</div>
+    </div>`;
+  }
+
+  /* ============================================================
+     Страница «История»
+     ============================================================ */
+
+  function renderHistory() {
+    const list = Array.isArray(state.history) ? state.history : [];
+    const items = list.map((h) =>
+      `<li class="hist-item">` +
+      `<time class="hist-date" datetime="${esc(h.at)}">${fmtDateTime(h.at)}</time>` +
+      `<div class="hist-text"><strong>${esc(h.title)}</strong><span>${esc(h.note)}</span></div>` +
+      `</li>`).join('');
+    const body = items
+      ? `<ol class="hist-list">${items}</ol>`
+      : '<p class="hist-empty">Записей пока нет. Подключитесь к серверу или добавьте подписку</p>';
+    return `<div class="page-inner">
+      ${body}
+      <div class="page-actions page-actions--left">
+        <button class="btn-ghost" type="button" data-action="clear-history"${list.length ? '' : ' disabled'}>Очистить историю</button>
+      </div>
+    </div>`;
+  }
+
+  /* ============================================================
+     О приложении, обновления приложения, диагностика
+     ============================================================ */
+
+  const CHROME_VER = (() => {
+    const m = navigator.userAgent.match(/Chrome\/([\d.]+)/);
+    return m ? m[1] : null;
+  })();
+  const OS_NAMES = { windows: 'Windows', linux: 'Linux', macos: 'macOS' };
+
+  function appVersionLabel() {
+    const v = rt.appInfo.version;
+    if (!v || v === '—') return '—';
+    return /^v/i.test(v) ? v : `v${v}`;
+  }
+
+  function shellText() {
+    return rt.appInfo.desktop ? `Штиль Desktop · Tauri ${rt.appInfo.tauri || '—'}` : 'Веб-версия (предпросмотр)';
+  }
+
+  function engineText() {
+    if (rt.appInfo.desktop) return CHROME_VER ? `WebView2 · Chromium ${CHROME_VER}` : 'WebView2';
+    return CHROME_VER ? `Chromium ${CHROME_VER}` : 'Браузер';
+  }
+
+  function platformText() {
+    if (rt.appInfo.desktop) return `${OS_NAMES[rt.appInfo.os] || rt.appInfo.os || 'Windows'} · ${rt.appInfo.arch || '—'}`;
+    return navigator.platform || 'web';
+  }
+
+  function coreVersion(key) {
+    const cs = rt.coresStatus && rt.coresStatus[key] ? rt.coresStatus[key] : null;
+    return cs && typeof cs.current === 'string' && cs.current ? cs.current : null;
+  }
+
+  function coresSummary() {
+    if (!rt.coresStatus) return 'не найдены';
+    return `Xray ${coreVersion('xray') || '—'} · sing-box ${coreVersion('singbox') || '—'}`;
+  }
+
+  function rulesText() {
+    if (!rt.coresStatus) return 'не найдены';
+    return rt.coresStatus.rules && rt.coresStatus.rules.available ? 'встроены' : 'не найдены';
+  }
 
   function updaterSummary() {
-    switch (updater.status) {
+    switch (rt.updater.status) {
       case 'checking': return 'проверяем GitHub Releases…';
-      case 'latest': return `версия ${appInfo.version} актуальна`;
-      case 'available': return `доступна версия ${updater.version}`;
-      case 'downloading': return `загрузка обновления · ${updater.percent}%`;
+      case 'latest': return `версия ${rt.appInfo.version} актуальна`;
+      case 'available': return `доступна версия ${rt.updater.version}`;
+      case 'downloading': return `загрузка обновления · ${rt.updater.percent}%`;
       case 'installing': return 'установка и перезапуск…';
       case 'ready': return 'обновление установлено';
       case 'error': return 'не удалось проверить обновления';
-      case 'unsupported': return 'проверка обновлений доступна в exe-версии';
+      case 'unsupported': return 'проверка обновлений доступна в настольной версии';
       default: return 'проверка и установка подписанных сборок с GitHub';
     }
   }
@@ -895,7 +1853,7 @@
           <path d="M8 17.6c1.6-1.4 3.2-1.4 4.8 0s3.2 1.4 4.8 0 3.2-1.4 4.8 0" stroke="#0A0A0A" stroke-width="1.7" stroke-linecap="round"/>
         </svg>
         <div class="about-hero-text"><strong>Штиль</strong><span>VPN-клиент для Windows · Rust + WebView2</span></div>
-        <span class="about-ver" id="aboutVer">v${esc(appInfo.version)}</span>
+        <span class="about-ver" id="aboutVer">${esc(appVersionLabel())}</span>
       </section>
       <section class="stat-panel" aria-label="Обновления">
         <header class="panel-head"><h3>Обновления</h3><span id="updStatus">не проверялись</span></header>
@@ -909,47 +1867,35 @@
       <section class="stat-panel" aria-label="Сведения о системе">
         <header class="panel-head"><h3>Сведения о системе</h3><span>диагностика</span></header>
         <dl class="kv">
-          <div><dt>Версия приложения</dt><dd id="sysVersion">—</dd></div>
-          <div><dt>Оболочка</dt><dd id="sysShell">—</dd></div>
-          <div><dt>Движок</dt><dd id="sysEngine">—</dd></div>
-          <div><dt>Платформа</dt><dd id="sysPlatform">—</dd></div>
+          <div><dt>Версия приложения</dt><dd>${esc(rt.appInfo.version || '—')}</dd></div>
+          <div><dt>Оболочка</dt><dd>${esc(shellText())}</dd></div>
+          <div><dt>Движок</dt><dd>${esc(engineText())}</dd></div>
+          <div><dt>Платформа</dt><dd>${esc(platformText())}</dd></div>
+          <div><dt>Ядра</dt><dd class="mono">${esc(coresSummary())}</dd></div>
+          <div><dt>Правила</dt><dd>${esc(rulesText())}</dd></div>
+          <div><dt>Права администратора</dt><dd>${rt.appInfo.admin ? 'есть' : 'нет'}</dd></div>
+          <div><dt>Туннель</dt><dd>${esc(coreLabel(state.settings.core))} · ${esc(modeLabel(state.settings.mode))}</dd></div>
           <div><dt>Фон сцены</dt><dd>Magic UI Dither (MIT) · Dotmira</dd></div>
-          <div><dt>Туннель</dt><dd>демо-режим, без VPN-сервера</dd></div>
         </dl>
         <div class="page-actions page-actions--left"><button class="btn-ghost" type="button" data-action="copy-diagnostics">Скопировать сведения</button></div>
       </section>
     </div>`;
   }
 
-  const CHROME_VER = (() => {
-    const m = navigator.userAgent.match(/Chrome\/([\d.]+)/);
-    return m ? m[1] : null;
-  })();
-  const OS_NAMES = { windows: 'Windows', linux: 'Linux', macos: 'macOS' };
-
-  function fillAbout() {
-    const set = (id, text) => { const el = document.getElementById(id); if (el) el.textContent = text; };
-    set('aboutVer', 'v' + appInfo.version);
-    set('sysVersion', appInfo.version);
-    set('sysShell', appInfo.desktop ? `Штиль Desktop · Tauri ${appInfo.tauri}` : 'Веб-версия (предпросмотр)');
-    set('sysEngine', appInfo.desktop ? (CHROME_VER ? `WebView2 · Chromium ${CHROME_VER}` : 'WebView2') : (CHROME_VER ? `Chromium ${CHROME_VER}` : 'Браузер'));
-    const platform = appInfo.desktop ? `${OS_NAMES[appInfo.os] || appInfo.os} · ${appInfo.arch}` : (navigator.platform || 'web');
-    set('sysPlatform', platform);
-    paintUpdater();
-  }
-
   function paintUpdater() {
     const set = (id, text) => { const el = document.getElementById(id); if (el) el.textContent = text; };
+    const setNote = document.getElementById('setUpdNote');
+    if (setNote) setNote.textContent = updaterSummary();
+
     const status = document.getElementById('updStatus');
     const text = document.getElementById('updText');
     const bar = document.getElementById('updBar');
     const fill = document.getElementById('updFill');
     const checkBtn = document.getElementById('updCheckBtn');
     const installBtn = document.getElementById('updInstallBtn');
-    const setNote = document.getElementById('setUpdNote');
-    if (setNote) setNote.textContent = updaterSummary();
     if (!status || !text || !checkBtn || !installBtn || !bar || !fill) return;
 
+    const u = rt.updater;
     let label = 'не проверялись';
     let body = 'Приложение проверяет наличие новых версий на GitHub Releases и устанавливает только подписанные сборки.';
     let checkText = 'Проверить обновления';
@@ -959,30 +1905,30 @@
     let installDisabled = false;
     let barHidden = true;
 
-    switch (updater.status) {
+    switch (u.status) {
       case 'checking':
         label = 'проверяем…';
         body = 'Соединяемся с GitHub Releases…';
         checkDisabled = true;
         break;
       case 'latest':
-        label = `версия ${appInfo.version}`;
+        label = `версия ${rt.appInfo.version}`;
         body = 'Установлена последняя версия. Обновление не требуется.';
         break;
       case 'available':
         label = 'доступно обновление';
-        body = `Доступна версия ${updater.version} (сейчас ${appInfo.version}).` + (updater.notes ? `\n${String(updater.notes).slice(0, 500)}` : '');
+        body = `Доступна версия ${u.version} (сейчас ${rt.appInfo.version}).` + (u.notes ? `\n${String(u.notes).slice(0, 500)}` : '');
         checkHidden = true;
         installHidden = false;
         break;
       case 'downloading':
-        label = `${updater.percent}%`;
-        body = `Загружаем обновление ${updater.version || ''}…`;
+        label = `${u.percent}%`;
+        body = `Загружаем обновление ${u.version || ''}…`;
         checkHidden = true;
         installHidden = false;
         installDisabled = true;
         barHidden = false;
-        fill.style.width = `${updater.percent}%`;
+        fill.style.width = `${u.percent}%`;
         break;
       case 'installing':
         label = 'установка';
@@ -1000,11 +1946,11 @@
         break;
       case 'error':
         label = 'ошибка';
-        body = `Не удалось проверить обновления: ${updater.error || 'неизвестная ошибка'}`;
+        body = `Не удалось проверить обновления: ${u.error || 'неизвестная ошибка'}`;
         checkText = 'Повторить';
         break;
       case 'unsupported':
-        label = 'только в exe';
+        label = 'только в настольной версии';
         body = 'Проверка и установка обновлений работают в настольной версии «Штиль» для Windows.';
         checkDisabled = true;
         break;
@@ -1021,48 +1967,51 @@
     checkBtn.disabled = checkDisabled;
     installBtn.hidden = installHidden;
     installBtn.disabled = installDisabled;
-    installBtn.textContent = updater.status === 'downloading' ? `Загрузка · ${updater.percent}%` : 'Установить и перезапустить';
+    installBtn.textContent = u.status === 'downloading' ? `Загрузка · ${u.percent}%` : 'Установить и перезапустить';
   }
 
-  const humanError = (e) => String(e && e.message ? e.message : e).replace(/^Error:\s*/, '').slice(0, 200);
-
   async function checkUpdates() {
-    if (updater.status === 'checking' || updater.status === 'downloading' || updater.status === 'installing') return;
+    const u = rt.updater;
+    if (u.status === 'checking' || u.status === 'downloading' || u.status === 'installing') return;
     const core = Desktop.core();
-    if (!core) { updater.status = 'unsupported'; paintUpdater(); return; }
-    updater.status = 'checking';
-    updater.error = null;
+    if (!core) {
+      u.status = 'unsupported';
+      paintUpdater();
+      return;
+    }
+    u.status = 'checking';
+    u.error = null;
     paintUpdater();
     try {
       const info = await core.invoke('update_check');
       if (info && typeof info.version === 'string') {
-        updater.status = 'available';
-        updater.version = info.version;
-        updater.notes = info.notes || null;
+        u.status = 'available';
+        u.version = info.version;
+        u.notes = info.notes || null;
       } else {
-        updater.status = 'latest';
+        u.status = 'latest';
       }
     } catch (e) {
-      updater.status = 'error';
-      updater.error = humanError(e);
+      u.status = 'error';
+      u.error = humanError(e);
     }
     paintUpdater();
-    if (openPageName === 'settings') rerenderPage();
   }
 
   async function installUpdate() {
+    const u = rt.updater;
     const core = Desktop.core();
-    if (!core || updater.status === 'downloading' || updater.status === 'installing') return;
-    updater.status = 'downloading';
-    updater.percent = 0;
-    updater.downloaded = 0;
-    updater.total = 0;
+    if (!core || u.status === 'downloading' || u.status === 'installing') return;
+    u.status = 'downloading';
+    u.percent = 0;
+    u.downloaded = 0;
+    u.total = 0;
     paintUpdater();
     try {
       await core.invoke('update_install');
     } catch (e) {
-      updater.status = 'error';
-      updater.error = humanError(e);
+      u.status = 'error';
+      u.error = humanError(e);
       paintUpdater();
     }
   }
@@ -1073,165 +2022,40 @@
     try {
       events.listen('update-progress', (event) => {
         const p = event && event.payload ? event.payload : {};
-        updater.downloaded = Number(p.downloaded) || 0;
-        updater.total = Number(p.total) || 0;
-        updater.percent = updater.total > 0 ? Math.min(100, Math.round((updater.downloaded / updater.total) * 100)) : 0;
-        if (updater.status === 'downloading') paintUpdater();
+        const u = rt.updater;
+        u.downloaded = Number(p.downloaded) || 0;
+        u.total = Number(p.total) || 0;
+        u.percent = u.total > 0 ? Math.min(100, Math.round((u.downloaded / u.total) * 100)) : 0;
+        if (u.status === 'downloading') paintUpdater();
       });
       events.listen('update-downloaded', () => {
-        updater.status = 'installing';
+        rt.updater.status = 'installing';
         paintUpdater();
       });
     } catch (e) { /* события недоступны */ }
   }
 
   function diagText() {
-    const lines = [
-      `Штиль ${appInfo.version}`,
-      `Оболочка: ${document.getElementById('sysShell') ? document.getElementById('sysShell').textContent : '—'}`,
-      `Движок: ${document.getElementById('sysEngine') ? document.getElementById('sysEngine').textContent : '—'}`,
-      `Платформа: ${document.getElementById('sysPlatform') ? document.getElementById('sysPlatform').textContent : '—'}`,
-      `Локация: ${current().city} (${current().code}), задержка ${current().ping} мс`,
-      `Протокол: ${protocol().label}`,
-      `Kill Switch: ${state.killSwitch ? 'вкл' : 'выкл'}`,
-      `Состояние: ${state.status}`,
+    const sub = activeSub();
+    const view = selectedView();
+    const ping = selectedPing();
+    const ip = rt.status === 'connected' ? (rt.proxyIp || '—') : rt.status === 'connecting' ? '—' : (rt.realIp || '—');
+    const serverText = view ? `${view.displayName} (${view.code}) · ${view.protocolLabel} · ${view.host}:${view.port}${ping != null ? ` · ${ping} мс` : ''}` : 'не выбран';
+    return [
+      `Штиль ${rt.appInfo.version || '—'}`,
+      `Оболочка: ${shellText()}`,
+      `Движок: ${engineText()}`,
+      `Платформа: ${platformText()}`,
+      `Ядра: ${coresSummary()}`,
+      `Правила маршрутизации: ${rulesText()}`,
+      `Права администратора: ${rt.appInfo.admin ? 'есть' : 'нет'}`,
+      `Подписок: ${state.subscriptions.length}${sub ? `, активная: ${sub.name}` : ''}`,
+      `Сервер: ${serverText}`,
+      `Туннель: ${coreLabel(state.settings.core)} · ${modeLabel(state.settings.mode)}`,
+      `Состояние: ${rt.status}`,
+      `Внешний IP: ${ip}`,
       `Обновления: ${updaterSummary()}`,
-    ];
-    return lines.join('\n');
-  }
-
-  /* ============================================================
-     Поповеры-меню
-     ============================================================ */
-
-  const CHECK_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg>';
-
-  function popItem(action, label, opts = {}) {
-    return `<button class="pop-item" type="button" role="menuitem" data-pop="${action}"><span class="pop-check" aria-hidden="true">${opts.checked ? CHECK_SVG : ''}</span><span class="pop-text">${esc(label)}</span>${opts.hint ? `<span class="pop-hint">${esc(opts.hint)}</span>` : ''}</button>`;
-  }
-
-  const POPOVERS = {
-    servers() {
-      const sort = state.sortMode;
-      return `<div class="pop-label">Сортировка</div>
-        ${popItem('sort:ping', 'По задержке', { checked: sort === 'ping' })}
-        ${popItem('sort:city', 'По названию', { checked: sort === 'city' })}
-        ${popItem('sort:load', 'По нагрузке', { checked: sort === 'load' })}
-        <div class="pop-sep" role="separator"></div>
-        ${popItem('probe-all', 'Проверить все серверы')}
-        ${popItem('reset-pings', 'Сбросить замеры задержки')}`;
-    },
-    bundle() {
-      return `${popItem('page:profile', 'Профиль и тариф')}${popItem('page:history', 'История обновлений')}${popItem('refresh-sub', 'Обновить подписку')}`;
-    },
-    protocol() {
-      return `<div class="pop-label">Протокол</div>${PROTOCOLS.map((p) => popItem('proto:' + p.id, p.label, { checked: p.id === state.protocol })).join('')}`;
-    },
-  };
-
-  let openPop = null;
-
-  function positionPopover(anchor) {
-    const r = anchor.getBoundingClientRect();
-    const p = els.popover;
-    const pw = p.offsetWidth;
-    const ph = p.offsetHeight;
-    let left = r.right - pw;
-    if (left < 8) left = 8;
-    if (left + pw > window.innerWidth - 8) left = Math.max(8, window.innerWidth - pw - 8);
-    let top = r.bottom + 6;
-    if (top + ph > window.innerHeight - 8) top = Math.max(8, r.top - ph - 6);
-    p.style.left = `${Math.round(left)}px`;
-    p.style.top = `${Math.round(top)}px`;
-  }
-
-  function closePopover(refocus) {
-    if (!openPop) return;
-    const anchor = openPop.anchor;
-    openPop = null;
-    els.popover.hidden = true;
-    els.popover.innerHTML = '';
-    anchor.setAttribute('aria-expanded', 'false');
-    if (refocus) anchor.focus({ preventScroll: true });
-  }
-
-  function openPopover(anchor, name) {
-    if (openPop && openPop.anchor === anchor) { closePopover(); return; }
-    closePopover();
-    const builder = POPOVERS[name];
-    if (!builder) return;
-    els.popover.innerHTML = builder();
-    els.popover.hidden = false;
-    openPop = { anchor, name };
-    anchor.setAttribute('aria-expanded', 'true');
-    positionPopover(anchor);
-    const first = els.popover.querySelector('.pop-item');
-    if (first) first.focus({ preventScroll: true });
-  }
-
-  function onPopoverClick(e) {
-    const item = e.target.closest('[data-pop]');
-    if (!item) return;
-    const action = item.dataset.pop;
-    const anchor = openPop ? openPop.anchor : null;
-    if (action.startsWith('sort:')) {
-      setSort(action.slice(5));
-      closePopover(); if (anchor) anchor.focus({ preventScroll: true });
-    } else if (action.startsWith('proto:')) {
-      closePopover();
-      setProtocol(action.slice(6));
-    } else if (action === 'probe-all') {
-      closePopover();
-      runProbeAll(els.probeAllBtn);
-    } else if (action === 'reset-pings') {
-      closePopover(); resetPings();
-    } else if (action.startsWith('page:')) {
-      openPage(action.slice(5));
-    } else if (action === 'refresh-sub') {
-      closePopover(); refreshSubscription();
-    }
-  }
-
-  /* ============================================================
-     Сортировка, протокол, подписка, действия
-     ============================================================ */
-
-  function setSort(mode) {
-    if (!['ping', 'city', 'load'].includes(mode) || mode === state.sortMode) return;
-    state.sortMode = mode;
-    renderServers(els.locSearch.value);
-    persistSoon();
-  }
-
-  function setProtocol(id) {
-    const p = PROTOCOLS.find((x) => x.id === id);
-    if (!p || p.id === state.protocol) return;
-    state.protocol = p.id;
-    updateView();
-    renderServers(els.locSearch.value);
-    syncSettingSwitches();
-    persistSoon();
-    if (state.status === 'connected') {
-      startConnecting({ reset: false, toastText: `Протокол: ${p.label}`, delay: 850 });
-    } else if (state.status === 'disconnected') {
-      showToast(`Протокол: ${p.label}`);
-    } else if (openPageName === 'settings') {
-      rerenderPage();
-    }
-  }
-
-  function refreshSubscription() {
-    const now = new Date();
-    state.lastUpdate = now.toISOString();
-    const entry = { date: now.toISOString(), title: 'Подписка обновлена', note: `${LOCATIONS.length} локаций · тариф ${PLAN.name} · срок действия до ${PLAN.expires}` };
-    const list = state.updates || DEFAULT_UPDATES;
-    state.updates = [entry, ...list].slice(0, 24);
-    const sub = document.getElementById('subUpdated');
-    if (sub) { sub.textContent = fmtDateTime(state.lastUpdate); sub.setAttribute('datetime', state.lastUpdate); }
-    persistSoon(true);
-    showToast(`Подписка обновлена · ${LOCATIONS.length} локаций`);
-    if (openPageName === 'history' || openPageName === 'profile') rerenderPage();
-    if (openPageName === 'settings') rerenderPage();
+    ].join('\n');
   }
 
   async function copyText(text, okMessage) {
@@ -1261,140 +2085,658 @@
         ta.remove();
       } catch (e) { done = false; }
     }
-    showToast(done ? okMessage : 'Не удалось скопировать', true);
+    showToast(done ? okMessage : 'Не удалось скопировать');
   }
 
-  function applyBundleCollapsed() {
-    els.bundle.classList.toggle('is-collapsed', state.bundleCollapsed);
-    els.bundleToggle.setAttribute('aria-expanded', String(!state.bundleCollapsed));
-    els.bundleToggle.setAttribute('aria-label', state.bundleCollapsed ? 'Развернуть подписку' : 'Свернуть подписку');
-  }
+  /* ============================================================
+     Модальное окно вопроса / подтверждения
+     ============================================================ */
 
-  function syncSettingSwitches() {
-    document.querySelectorAll('[data-set-toggle]').forEach((sw) => {
-      const key = sw.dataset.setToggle;
-      let on = false;
-      if (key === 'killSwitch') on = state.killSwitch;
-      else if (key === 'bundleCollapsed') on = state.bundleCollapsed;
-      else on = !!state.settings[key];
-      sw.setAttribute('aria-checked', String(on));
-    });
-    document.querySelectorAll('[data-set-protocol]').forEach((b) => {
-      const on = b.dataset.setProtocol === state.protocol;
-      b.classList.toggle('is-active', on);
-      b.setAttribute('aria-pressed', String(on));
-    });
-    els.killSwitch.setAttribute('aria-checked', String(state.killSwitch));
-    const sub = document.getElementById('subUpdated');
-    if (sub) sub.textContent = fmtDateTime(state.lastUpdate);
-    const note = document.getElementById('setUpdNote');
-    if (note) note.textContent = updaterSummary();
-    els.protoLabel.textContent = protocol().label;
-  }
+  let askResolve = null;
+  let askMode = 'confirm';
+  let askValidator = null;
 
-  async function toggleSetting(key) {
-    if (key === 'killSwitch') {
-      state.killSwitch = !state.killSwitch;
-      syncSettingSwitches();
-      persistSoon(true);
-      showToast(state.killSwitch ? 'Kill Switch включён' : 'Kill Switch выключен');
-      return;
-    }
-    if (key === 'bundleCollapsed') {
-      state.bundleCollapsed = !state.bundleCollapsed;
-      applyBundleCollapsed();
-      syncSettingSwitches();
-      persistSoon();
-      return;
-    }
-    if (key === 'autostart') {
-      const core = Desktop.core();
-      if (!core) { showToast('Автозапуск работает в exe-версии', true); return; }
-      const next = !state.settings.autostart;
-      try {
-        const actual = await core.invoke('autostart_set', { enabled: next });
-        state.settings.autostart = !!actual;
-        showToast(actual ? 'Автозапуск при входе в Windows включён' : 'Автозапуск выключен', true);
-      } catch (e) {
-        showToast('Не удалось изменить автозапуск', true);
+  function ask(opts = {}) {
+    return new Promise((resolve) => {
+      if (askResolve) {
+        const prev = askResolve;
+        askResolve = null;
+        prev(null);
       }
-      syncSettingSwitches();
-      persistSoon(true);
+      const isConfirm = opts.mode === 'confirm';
+      askResolve = resolve;
+      askMode = isConfirm ? 'confirm' : 'text';
+      askValidator = typeof opts.validate === 'function' ? opts.validate : null;
+
+      els.askTitle.textContent = opts.title || 'Вопрос';
+      els.askLabel.textContent = opts.label || '';
+      els.askField.hidden = isConfirm;
+      els.askInput.value = isConfirm ? '' : String(opts.value == null ? '' : opts.value);
+      els.askInput.placeholder = opts.placeholder || '';
+      const hintText = isConfirm ? (opts.hint || opts.label || '') : (opts.hint || '');
+      els.askHint.hidden = !hintText;
+      els.askHint.textContent = hintText;
+      els.askError.hidden = true;
+      els.askError.textContent = '';
+      els.askOk.textContent = opts.okText || 'ОК';
+      els.askOk.classList.toggle('btn-danger', !!opts.danger);
+      els.askOk.classList.toggle('btn-primary', !opts.danger);
+      els.askModal.hidden = false;
+
+      if (isConfirm) {
+        els.askOk.focus({ preventScroll: true });
+      } else {
+        els.askInput.focus({ preventScroll: true });
+        els.askInput.select();
+      }
+    });
+  }
+
+  function finishAsk(result) {
+    if (!askResolve) {
+      els.askModal.hidden = true;
       return;
     }
-    if (key === 'closeToTray' || key === 'toasts') {
-      state.settings[key] = !state.settings[key];
-      syncSettingSwitches();
-      persistSoon(true);
-      if (key === 'closeToTray') {
-        showToast(state.settings.closeToTray ? 'Закрытие окна: свернуть в трей' : 'Закрытие окна: выход из приложения', true);
-      } else if (state.settings.toasts) {
-        showToast('Всплывающие уведомления включены', true);
+    const resolve = askResolve;
+    askResolve = null;
+    askValidator = null;
+    els.askModal.hidden = true;
+    els.askError.hidden = true;
+    els.askError.textContent = '';
+    resolve(result);
+  }
+
+  function cancelAsk() {
+    if (!askResolve) { els.askModal.hidden = true; return; }
+    finishAsk(askMode === 'confirm' ? false : null);
+  }
+
+  function submitAsk() {
+    if (!askResolve) return;
+    if (askMode === 'confirm') {
+      finishAsk(true);
+      return;
+    }
+    const value = els.askInput.value.trim();
+    if (askValidator) {
+      const err = askValidator(value);
+      if (err) {
+        els.askError.textContent = String(err);
+        els.askError.hidden = false;
+        els.askInput.focus({ preventScroll: true });
+        return;
       }
     }
+    finishAsk(value);
   }
 
-  async function resetSettings() {
-    state.settings.toasts = true;
-    state.settings.closeToTray = true;
-    state.settings.autostart = false;
-    state.bundleCollapsed = false;
-    state.sortMode = 'ping';
-    state.killSwitch = true;
-    state.protocol = 'vless';
-    const core = Desktop.core();
-    if (core) {
-      try { state.settings.autostart = !!(await core.invoke('autostart_set', { enabled: false })); } catch (e) { /* нет прав */ }
+  /* ============================================================
+     Модальное окно добавления подписки
+     ============================================================ */
+
+  function setSubTab(tab) {
+    const t = tab === 'links' ? 'links' : 'url';
+    rt.subTab = t;
+    const isUrl = t === 'url';
+    els.subTabUrl.classList.toggle('is-active', isUrl);
+    els.subTabLinks.classList.toggle('is-active', !isUrl);
+    els.subTabUrl.setAttribute('aria-selected', String(isUrl));
+    els.subTabLinks.setAttribute('aria-selected', String(!isUrl));
+    els.subUrlField.hidden = !isUrl;
+    els.subLinksField.hidden = isUrl;
+    els.subHint.textContent = isUrl ? SUB_URL_HINT : SUB_LINKS_HINT;
+    els.subError.hidden = true;
+    els.subError.textContent = '';
+    if (!els.subModal.hidden) (isUrl ? els.subUrl : els.subLinks).focus({ preventScroll: true });
+  }
+
+  function openSubModal() {
+    closePopover();
+    rt.subModalSubmitting = false;
+    els.subUrl.value = '';
+    els.subLinks.value = '';
+    els.subName.value = '';
+    els.subError.hidden = true;
+    els.subError.textContent = '';
+    els.subSubmit.disabled = false;
+    els.subSubmit.textContent = 'Добавить';
+    els.subModal.hidden = false;
+    setSubTab('url');
+  }
+
+  function closeSubModal() {
+    if (els.subModal.hidden) return;
+    els.subModal.hidden = true;
+    els.subError.hidden = true;
+    els.subError.textContent = '';
+    rt.subModalSubmitting = false;
+    els.subSubmit.disabled = false;
+    els.subSubmit.textContent = 'Добавить';
+  }
+
+  function showSubError(message) {
+    els.subError.textContent = message;
+    els.subError.hidden = false;
+  }
+
+  async function submitSubModal() {
+    if (rt.subModalSubmitting) return;
+    els.subError.hidden = true;
+    els.subError.textContent = '';
+
+    const tab = rt.subTab === 'links' ? 'links' : 'url';
+    const name = els.subName.value.trim();
+    const url = els.subUrl.value.trim();
+    const text = els.subLinks.value.trim();
+
+    if (tab === 'url') {
+      if (!/^https?:\/\//i.test(url)) {
+        showSubError('Ссылка должна начинаться с http:// или https://');
+        return;
+      }
+      if (!Desktop.core()) {
+        showSubError('Доступно в настольной версии');
+        return;
+      }
+    } else if (!text) {
+      showSubError('Введите ссылки или base64-подписку');
+      return;
     }
-    applyBundleCollapsed();
-    updateView();
-    renderServers(els.locSearch.value);
-    rerenderPage();
-    persistSoon(true);
-    showToast('Настройки сброшены', true);
-  }
 
-  function resetStats() {
-    if (Array.isArray(state.week)) {
-      for (const d of state.week) d.gb = 0;
-    }
-    state.sessions = 0;
-    persistSoon(true);
-    rerenderPage();
-    showToast('Статистика очищена', true);
-  }
-
-  async function runAction(action) {
-    switch (action) {
-      case 'open-updates': openPage('about'); checkUpdates(); break;
-      case 'update-check': checkUpdates(); break;
-      case 'update-install': installUpdate(); break;
-      case 'reset-settings': resetSettings(); break;
-      case 'reset-stats': resetStats(); break;
-      case 'copy-sub-id': copyText(SUB_ID, 'ID подписки скопирован'); break;
-      case 'refresh-sub': refreshSubscription(); break;
-      case 'copy-diagnostics': copyText(diagText(), 'Сведения о системе скопированы'); break;
-      default: break;
+    rt.subModalSubmitting = true;
+    els.subSubmit.disabled = true;
+    els.subSubmit.textContent = 'Добавление…';
+    try {
+      if (tab === 'url') await addSubscriptionFromUrl(url, name);
+      else addSubscriptionFromInline(text, name);
+      rt.subModalSubmitting = false;
+      closeSubModal();
+    } catch (e) {
+      rt.subModalSubmitting = false;
+      els.subSubmit.disabled = false;
+      els.subSubmit.textContent = 'Добавить';
+      showSubError(humanError(e));
     }
   }
 
   /* ============================================================
-     Открытие и закрытие страниц
+     Подписки: добавление, обновление, действия
+     ============================================================ */
+
+  function installServers(subId, servers) {
+    const prev = state.subServers[subId] || { servers: [], selectedId: null };
+    const keep = prev.selectedId && servers.some((s) => s.id === prev.selectedId)
+      ? prev.selectedId
+      : (servers[0] ? servers[0].id : null);
+    state.subServers[subId] = { servers, selectedId: keep };
+  }
+
+  function refreshSubPages() {
+    if (['profile', 'subscriptions', 'history', 'stats'].includes(rt.openPageName)) rerenderPage();
+  }
+
+  function finishSubAdded(sub, isExisting) {
+    const title = isExisting ? 'Подписка обновлена' : 'Подписка добавлена';
+    logHistory('subscription', title, `${sub.name} · серверов: ${sub.count}`);
+    persistNow();
+    renderAll();
+    if (rt.openPageName) rerenderPage();
+    showToast(`${title} · ${sub.count} серверов`);
+  }
+
+  async function addSubscriptionFromUrl(url, name) {
+    const core = Desktop.core();
+    if (!core) throw new Error('Доступно в настольной версии');
+    let res;
+    try {
+      res = await core.invoke('net_fetch', { url });
+    } catch (e) {
+      throw new Error(humanError(e));
+    }
+    if (!res || !res.ok) {
+      throw new Error(`Сервер подписки ответил HTTP ${res && res.status != null ? res.status : '—'}`);
+    }
+    const headers = res.headers && typeof res.headers === 'object' ? res.headers : {};
+    const body = typeof res.body === 'string' ? res.body : '';
+    const parsed = E.parseSubscription(body);
+    if (!parsed.servers.length) throw new Error(NO_SERVERS_MSG);
+
+    const userinfo = E.parseUserInfo(headerOf(headers, 'subscription-userinfo'));
+    const title = E.parseProfileTitle(headerOf(headers, 'profile-title')) || '';
+    const id = `sub_${E.hashId(url)}`;
+    const now = new Date().toISOString();
+    const existing = state.subscriptions.find((s) => s.id === id);
+    let sub;
+    if (existing) {
+      if (name) existing.name = name;
+      existing.kind = 'url';
+      existing.url = url;
+      if (title) existing.title = title;
+      if (userinfo) existing.userinfo = userinfo;
+      existing.count = parsed.servers.length;
+      existing.updatedAt = now;
+      installServers(id, parsed.servers);
+      state.activeSubId = id;
+      sub = existing;
+    } else {
+      sub = {
+        id,
+        name: name || title || hostOf(url) || 'Подписка',
+        url,
+        kind: 'url',
+        addedAt: now,
+        updatedAt: now,
+        title,
+        count: parsed.servers.length,
+        userinfo: userinfo || null,
+      };
+      state.subscriptions.push(sub);
+      installServers(id, parsed.servers);
+      state.activeSubId = id;
+    }
+    finishSubAdded(sub, !!existing);
+  }
+
+  function addSubscriptionFromInline(text, name) {
+    const content = String(text == null ? '' : text).trim();
+    const parsed = E.parseSubscription(content);
+    if (!parsed.servers.length) throw new Error(NO_SERVERS_MSG);
+    const id = `sub_${E.hashId(content)}`;
+    const now = new Date().toISOString();
+    const existing = state.subscriptions.find((s) => s.id === id);
+    let sub;
+    if (existing) {
+      if (name) existing.name = name;
+      existing.kind = 'inline';
+      existing.content = content;
+      existing.url = '';
+      existing.title = '';
+      existing.userinfo = null;
+      existing.count = parsed.servers.length;
+      existing.updatedAt = now;
+      installServers(id, parsed.servers);
+      state.activeSubId = id;
+      sub = existing;
+    } else {
+      sub = {
+        id,
+        name: name || 'Вставленные ссылки',
+        url: '',
+        kind: 'inline',
+        content,
+        addedAt: now,
+        updatedAt: now,
+        title: '',
+        count: parsed.servers.length,
+        userinfo: null,
+      };
+      state.subscriptions.push(sub);
+      installServers(id, parsed.servers);
+      state.activeSubId = id;
+    }
+    finishSubAdded(sub, !!existing);
+  }
+
+  async function refreshSubscription(subId, opts = {}) {
+    const silent = !!opts.silent;
+    if (rt.refreshing.has(subId)) return false;
+    const sub = state.subscriptions.find((s) => s.id === subId);
+    if (!sub) return false;
+
+    rt.refreshing.add(subId);
+    syncRefreshBtn();
+    refreshSubPages();
+
+    try {
+      let servers = [];
+      if (sub.kind === 'url') {
+        const core = Desktop.core();
+        if (!core) throw new Error('Доступно в настольной версии');
+        let res;
+        try {
+          res = await core.invoke('net_fetch', { url: sub.url });
+        } catch (e) {
+          throw new Error(humanError(e));
+        }
+        if (!res || !res.ok) {
+          throw new Error(`Сервер подписки ответил HTTP ${res && res.status != null ? res.status : '—'}`);
+        }
+        const headers = res.headers && typeof res.headers === 'object' ? res.headers : {};
+        const body = typeof res.body === 'string' ? res.body : '';
+        const parsed = E.parseSubscription(body);
+        if (!parsed.servers.length) throw new Error(NO_SERVERS_MSG);
+        servers = parsed.servers;
+        const title = E.parseProfileTitle(headerOf(headers, 'profile-title'));
+        if (title) sub.title = title;
+        const ui = E.parseUserInfo(headerOf(headers, 'subscription-userinfo'));
+        if (ui) sub.userinfo = ui;
+      } else {
+        const parsed = E.parseSubscription(sub.content || '');
+        if (!parsed.servers.length) throw new Error(NO_SERVERS_MSG);
+        servers = parsed.servers;
+      }
+
+      installServers(sub.id, servers);
+      sub.count = servers.length;
+      sub.updatedAt = new Date().toISOString();
+      logHistory('subscription', 'Подписка обновлена', `${sub.name} · серверов: ${sub.count}`);
+      persistNow();
+      renderAll();
+      const wasActive = state.activeSubId === sub.id;
+      if (wasActive && (rt.status === 'connected' || rt.status === 'connecting')) {
+        reconnect('подписка обновлена');
+      }
+      if (!silent) showToast(`Подписка обновлена · ${sub.count} серверов`);
+      return true;
+    } catch (e) {
+      const msg = humanError(e);
+      logHistory('error', 'Ошибка обновления подписки', `${sub.name}: ${msg}`);
+      persistNow();
+      if (!silent) showToast(`Не удалось обновить подписку: ${msg}`);
+      return false;
+    } finally {
+      rt.refreshing.delete(subId);
+      syncRefreshBtn();
+      refreshSubPages();
+    }
+  }
+
+  function refreshActiveSub() {
+    const sub = activeSub();
+    if (!sub) {
+      showToast('Сначала добавьте подписку');
+      return;
+    }
+    if (rt.refreshing.has(sub.id)) return;
+    refreshSubscription(sub.id, { silent: false });
+  }
+
+  async function activateSubscription(id) {
+    const sub = state.subscriptions.find((s) => s.id === id);
+    if (!sub || state.activeSubId === id) return;
+    const wasActive = rt.status === 'connected' || rt.status === 'connecting';
+    await stopForSwitch();
+    if (!state.subscriptions.some((s) => s.id === id)) return;
+    state.activeSubId = id;
+    logHistory('subscription', 'Активная подписка изменена', sub.name);
+    persistNow();
+    renderAll();
+    if (rt.openPageName) rerenderPage();
+    showToast(`Активная подписка: ${sub.name}`);
+    if (wasActive) connect('подписка изменена');
+  }
+
+  async function renameSubscription(id) {
+    const sub = state.subscriptions.find((s) => s.id === id);
+    if (!sub) return;
+    const oldName = sub.name;
+    const next = await ask({
+      title: 'Переименовать подписку',
+      label: 'Название',
+      value: oldName,
+      placeholder: 'Например, Основная',
+      okText: 'Сохранить',
+      validate: (v) => {
+        if (!v) return 'Введите название';
+        if (v.length > 60) return 'Название не должно превышать 60 символов';
+        return null;
+      },
+    });
+    if (typeof next !== 'string') return;
+    const target = state.subscriptions.find((s) => s.id === id);
+    if (!target || next === oldName) return;
+    target.name = next;
+    logHistory('subscription', 'Подписка переименована', `${oldName} → ${next}`);
+    persistNow();
+    renderAll();
+    if (rt.openPageName) rerenderPage();
+    showToast('Подписка переименована');
+  }
+
+  async function deleteSubscription(id) {
+    const sub = state.subscriptions.find((s) => s.id === id);
+    if (!sub) return;
+    const ok = await ask({
+      mode: 'confirm',
+      title: 'Удалить подписку?',
+      label: `${sub.name}: подписка и её серверы будут удалены.`,
+      okText: 'Удалить',
+      danger: true,
+    });
+    if (!ok) return;
+    const idx = state.subscriptions.findIndex((s) => s.id === id);
+    if (idx < 0) return;
+    if (state.activeSubId === id) await stopForSwitch();
+    const idx2 = state.subscriptions.findIndex((s) => s.id === id);
+    if (idx2 < 0) return;
+    const name = state.subscriptions[idx2].name;
+    state.subscriptions.splice(idx2, 1);
+    delete state.subServers[id];
+    if (state.activeSubId === id) {
+      state.activeSubId = state.subscriptions[0] ? state.subscriptions[0].id : null;
+    }
+    logHistory('subscription', 'Подписка удалена', name);
+    persistNow();
+    renderAll();
+    if (rt.openPageName) rerenderPage();
+    showToast('Подписка удалена');
+  }
+
+  async function resetSettings() {
+    const wasActive = rt.status === 'connected' || rt.status === 'connecting';
+    state.settings = defaultSettings();
+    const core = Desktop.core();
+    if (core) {
+      try { await core.invoke('autostart_set', { enabled: false }); } catch (e) { /* реестр недоступен */ }
+    }
+    state.settings.autostart = false;
+    persistNow();
+    renderAll();
+    if (rt.openPageName) rerenderPage();
+    showToast('Настройки сброшены');
+    if (wasActive) reconnect('настройки сброшены');
+  }
+
+  function clearHistory() {
+    if (!state.history.length) return;
+    state.history = [];
+    persistNow();
+    if (rt.openPageName) rerenderPage();
+    showToast('История очищена');
+  }
+
+  /* ============================================================
+     Ядра: проверка, обновление, права администратора
+     ============================================================ */
+
+  async function checkCoresUpdates() {
+    if (rt.checkingCores) return;
+    const core = Desktop.core();
+    if (!core) {
+      showToast('Доступно в настольной версии');
+      return;
+    }
+    rt.checkingCores = true;
+    if (rt.openPageName === 'settings') rerenderPage();
+    try {
+      const res = await core.invoke('cores_check');
+      if (res && typeof res === 'object') rt.coresCheck = res;
+      showToast('Обновления ядер проверены');
+    } catch (e) {
+      showToast(`Не удалось проверить ядра: ${humanError(e)}`);
+    } finally {
+      rt.checkingCores = false;
+      if (rt.openPageName === 'settings') rerenderPage();
+    }
+  }
+
+  async function updateCore(key) {
+    if (key !== 'xray' && key !== 'singbox') return;
+    if (rt.status === 'connected' || rt.status === 'connecting') {
+      showToast('Отключите VPN перед обновлением ядра');
+      return;
+    }
+    if (rt.updatingCore) return;
+    const core = Desktop.core();
+    if (!core) {
+      showToast('Доступно в настольной версии');
+      return;
+    }
+    rt.updatingCore = key;
+    if (rt.openPageName === 'settings') rerenderPage();
+    try {
+      const res = await core.invoke('cores_update', { core: key });
+      if (res && res.status) rt.coresStatus = res.status;
+      const updated = res && Array.isArray(res.updated) ? res.updated : [];
+      const label = coreLabel(key);
+      if (updated.length) {
+        for (const u of updated) {
+          const ver = String(u.version || '');
+          if (rt.coresCheck && rt.coresCheck[key]) {
+            rt.coresCheck[key].hasUpdate = false;
+            if (ver) rt.coresCheck[key].latest = ver;
+          }
+          logHistory('core', `Ядро ${label} обновлено`, ver);
+          showToast(ver ? `Ядро ${label} обновлено до ${ver}` : `Ядро ${label} обновлено`);
+        }
+        persistNow();
+      } else {
+        if (rt.coresCheck && rt.coresCheck[key]) rt.coresCheck[key].hasUpdate = false;
+        showToast('Обновлений нет');
+      }
+    } catch (e) {
+      showToast(`Не удалось обновить ядро: ${humanError(e)}`);
+    } finally {
+      rt.updatingCore = null;
+      updateView();
+      if (rt.openPageName === 'settings') rerenderPage();
+    }
+  }
+
+  async function elevate() {
+    const core = Desktop.core();
+    if (!core) {
+      showToast('Доступно в настольной версии');
+      return;
+    }
+    try {
+      await core.invoke('restart_elevated');
+    } catch (e) {
+      showToast(`Не удалось перезапустить: ${humanError(e)}`);
+    }
+  }
+
+  /* ============================================================
+     Фоновые автообновления (подписки и ядра)
+     ============================================================ */
+
+  async function runCoreAutoUpdate() {
+    if (!state.settings.coreAutoUpdate) return;
+    if (rt.busy) return;
+    if (rt.status !== 'disconnected') return;
+    if (!rt.coresStatus) return;
+    const core = Desktop.core();
+    if (!core) return;
+    if (rt.coreAutoRunning) return;
+    const now = Date.now();
+    if (now - rt.autoLastCoreAttempt < SIX_HOURS) return;
+    rt.autoLastCoreAttempt = now;
+    rt.coreAutoRunning = true;
+    let errorLogged = false;
+    try {
+      let chk;
+      try {
+        chk = await core.invoke('cores_check');
+      } catch (e) {
+        logHistory('error', 'Ошибка проверки обновлений ядра', humanError(e));
+        persistNow();
+        return;
+      }
+      if (!chk || typeof chk !== 'object') return;
+      rt.coresCheck = chk;
+      if (rt.openPageName === 'settings') rerenderPage();
+
+      for (const key of ['xray', 'singbox']) {
+        const item = rt.coresCheck[key];
+        if (!item || !item.hasUpdate) continue;
+        if (rt.status !== 'disconnected' || rt.busy) break;
+        try {
+          const res = await core.invoke('cores_update', { core: key });
+          if (res && res.status) rt.coresStatus = res.status;
+          const updated = res && Array.isArray(res.updated) ? res.updated : [];
+          const label = coreLabel(key);
+          for (const u of updated) {
+            const ver = String(u.version || '');
+            if (rt.coresCheck[key]) {
+              rt.coresCheck[key].hasUpdate = false;
+              if (ver) rt.coresCheck[key].latest = ver;
+            }
+            logHistory('core', `Ядро ${label} обновлено`, ver);
+            showToast(ver ? `Ядро ${label} обновлено до ${ver}` : `Ядро ${label} обновлено`);
+          }
+          if (updated.length) {
+            persistNow();
+            updateView();
+          }
+          if (rt.openPageName === 'settings') rerenderPage();
+        } catch (e) {
+          if (!errorLogged) {
+            errorLogged = true;
+            logHistory('error', 'Ошибка обновления ядра', humanError(e));
+            persistNow();
+          }
+        }
+      }
+      if (rt.openPageName === 'settings') rerenderPage();
+    } finally {
+      rt.coreAutoRunning = false;
+    }
+  }
+
+  let subAutoRunning = false;
+
+  async function runSubAutoUpdate() {
+    if (subAutoRunning) return;
+    const hours = Number(state.settings.subAutoUpdate) || 0;
+    if (hours <= 0) return;
+    if (rt.busy) return;
+    subAutoRunning = true;
+    try {
+      const now = Date.now();
+      const due = state.subscriptions.filter((s) => {
+        if (s.kind !== 'url' || rt.refreshing.has(s.id)) return false;
+        if (!s.updatedAt) return true;
+        const t = Date.parse(s.updatedAt);
+        if (Number.isNaN(t)) return true;
+        return now - t >= hours * 3600000;
+      });
+      for (const s of due) {
+        if (rt.busy) break;
+        if (!state.subscriptions.some((x) => x.id === s.id)) continue;
+        const ok = await refreshSubscription(s.id, { silent: true });
+        if (!ok) break;
+      }
+    } finally {
+      subAutoRunning = false;
+    }
+  }
+
+  /* ============================================================
+     Страницы: открытие, закрытие, навигация
      ============================================================ */
 
   const PAGES = {
-    stats: { title: 'Статистика', tag: 'СЕАНС И ТРАФИК', render: renderStats },
-    settings: { title: 'Настройки', tag: 'ПРИЛОЖЕНИЕ', render: renderSettings },
-    profile: { title: 'Профиль', tag: 'ТАРИФ «СВОБОДА»', render: renderProfile },
-    about: { title: 'О приложении', tag: 'ШТИЛЬ ДЛЯ WINDOWS', render: renderAbout, after: fillAbout },
-    history: { title: 'История обновлений', tag: 'ПОДПИСКА', render: renderHistory },
+    stats: { title: 'Статистика', tag: 'СЕАНС', render: renderStats },
+    settings: { title: 'Настройки', tag: 'КОНФИГУРАЦИЯ', render: renderSettings },
+    profile: { title: 'Профиль', tag: 'ПОДПИСКА', render: renderProfile },
+    subscriptions: { title: 'Подписки', tag: 'УПРАВЛЕНИЕ', render: renderSubscriptions },
+    history: { title: 'История', tag: 'ЖУРНАЛ', render: renderHistory },
+    about: { title: 'О приложении', tag: 'О ПРОГРАММЕ', render: renderAbout, after: paintUpdater },
   };
-
-  let openPageName = null;
 
   function syncNav() {
     document.querySelectorAll('.rail [data-nav]').forEach((btn) => {
-      const on = openPageName ? btn.dataset.nav === openPageName : btn.dataset.nav === 'connect';
+      const on = rt.openPageName ? btn.dataset.nav === rt.openPageName : btn.dataset.nav === 'connect';
       btn.classList.toggle('is-active', on);
       if (btn.classList.contains('rail-btn')) {
         if (on) btn.setAttribute('aria-current', 'page');
@@ -1404,12 +2746,12 @@
   }
 
   function rerenderPage() {
-    if (!openPageName) return;
-    const page = PAGES[openPageName];
+    if (!rt.openPageName) return;
+    const page = PAGES[rt.openPageName];
+    if (!page) return;
     const top = els.pageBody.scrollTop;
     els.pageBody.innerHTML = page.render();
     els.pageBody.scrollTop = top;
-    syncSettingSwitches();
     if (page.after) page.after();
   }
 
@@ -1417,177 +2759,384 @@
     const page = PAGES[name];
     if (!page) return;
     closePopover();
-    openPageName = name;
+    rt.openPageName = name;
     els.pageTitle.textContent = page.title;
     els.pageTag.textContent = page.tag;
     els.pageBody.innerHTML = page.render();
     els.page.hidden = false;
     els.stage.classList.add('has-page');
     els.pageBody.scrollTop = 0;
-    syncSettingSwitches();
     syncNav();
     if (page.after) page.after();
     if (opts.focus !== false) els.pageBack.focus({ preventScroll: true });
   }
 
   function closePage() {
-    if (!openPageName) return;
-    openPageName = null;
+    if (!rt.openPageName) return;
+    rt.openPageName = null;
     els.page.hidden = true;
     els.pageBody.innerHTML = '';
     els.stage.classList.remove('has-page');
     syncNav();
   }
 
+  function handleNav(target) {
+    if (!target) return;
+    if (target === 'connect') {
+      if (rt.openPageName) closePage();
+      if (isMobile()) window.scrollTo({ top: 0, behavior: 'smooth' });
+      els.connectBtn.focus({ preventScroll: true });
+      return;
+    }
+    if (!PAGES[target]) return;
+    if (rt.openPageName === target) {
+      rerenderPage();
+      return;
+    }
+    if (isMobile()) window.scrollTo({ top: 0 });
+    openPage(target);
+  }
+
+  function toggleBundle() {
+    state.bundleCollapsed = !state.bundleCollapsed;
+    applyBundleCollapsed();
+    persistSoon();
+  }
+
   /* ============================================================
-     События
+     Действия кнопок data-action
+     ============================================================ */
+
+  async function runAction(action, el) {
+    if (!action) return;
+    switch (action) {
+      case 'open-add-sub': openSubModal(); break;
+      case 'open-subs': openPage('subscriptions'); break;
+      case 'refresh-sub': refreshActiveSub(); break;
+      case 'ping-selected': probeSelected(); break;
+      case 'cores-check': checkCoresUpdates(); break;
+      case 'core-update': updateCore(el && el.dataset ? el.dataset.core : ''); break;
+      case 'elevate': elevate(); break;
+      case 'open-updates':
+        if (rt.openPageName !== 'about') openPage('about');
+        else paintUpdater();
+        checkUpdates();
+        break;
+      case 'reset-settings': {
+        const ok = await ask({
+          mode: 'confirm',
+          title: 'Сбросить настройки?',
+          hint: 'Ядро, режим, маршрутизация и переключатели вернутся к значениям по умолчанию. Подписки останутся на месте.',
+          okText: 'Сбросить',
+          danger: true,
+        });
+        if (ok) await resetSettings();
+        break;
+      }
+      case 'clear-history': {
+        if (!state.history.length) break;
+        const ok = await ask({
+          mode: 'confirm',
+          title: 'Очистить историю?',
+          hint: 'Все записи журнала будут удалены без возможности восстановления.',
+          okText: 'Очистить',
+          danger: true,
+        });
+        if (ok) clearHistory();
+        break;
+      }
+      case 'sub-activate': {
+        const id = el && el.dataset ? el.dataset.subId : '';
+        if (id) activateSubscription(id);
+        break;
+      }
+      case 'sub-refresh': {
+        const id = el && el.dataset ? el.dataset.subId : '';
+        if (id) refreshSubscription(id, { silent: false });
+        break;
+      }
+      case 'sub-rename': {
+        const id = el && el.dataset ? el.dataset.subId : '';
+        if (id) renameSubscription(id);
+        break;
+      }
+      case 'sub-delete': {
+        const id = el && el.dataset ? el.dataset.subId : '';
+        if (id) deleteSubscription(id);
+        break;
+      }
+      case 'update-check': checkUpdates(); break;
+      case 'update-install': installUpdate(); break;
+      case 'copy-diagnostics': copyText(diagText(), 'Сведения скопированы'); break;
+      default: break;
+    }
+  }
+
+  /* ============================================================
+     Делегированные события
      ============================================================ */
 
   function bindEvents() {
-    els.connectBtn.addEventListener('click', toggleConnection);
-    els.pingBtn.addEventListener('click', runPingTest);
-    els.probeAllBtn.addEventListener('click', () => runProbeAll(els.probeAllBtn));
-    els.subRefreshBtn.addEventListener('click', refreshSubscription);
+    // Единый делегированный обработчик клика: все data-* и кнопки модалок.
+    document.addEventListener('click', (e) => {
+      const t = e.target instanceof Element ? e.target : null;
+      if (!t) return;
 
-    els.locSearch.addEventListener('input', () => renderServers(els.locSearch.value));
+      const pop = t.closest('[data-pop]');
+      if (pop) { e.preventDefault(); onPopoverClick(pop); return; }
+
+      if (rt.pop && !t.closest('#popover') && !t.closest('[data-menu]')) closePopover();
+
+      const menu = t.closest('[data-menu]');
+      if (menu) { e.preventDefault(); toggleMenu(menu); return; }
+
+      if (t.closest('[data-close-modal]')) { closeSubModal(); return; }
+      if (t === els.subModal) { closeSubModal(); return; }
+      if (t === els.askModal) { cancelAsk(); return; }
+      if (t.closest('#askOk')) { submitAsk(); return; }
+      if (t.closest('#askCancel')) { cancelAsk(); return; }
+      if (t.closest('#subSubmit')) { submitSubModal(); return; }
+
+      const subTab = t.closest('[data-sub-tab]');
+      if (subTab) { setSubTab(subTab.dataset.subTab); return; }
+
+      if (t.closest('#pageBack')) { closePage(); return; }
+      if (t.closest('.brand')) {
+        e.preventDefault();
+        if (rt.openPageName) closePage();
+        if (isMobile()) window.scrollTo({ top: 0, behavior: 'smooth' });
+        return;
+      }
+      if (t.closest('[data-focus-servers]')) {
+        if (rt.openPageName) closePage();
+        if (isMobile() && els.servers) els.servers.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        els.locSearch.focus({ preventScroll: true });
+        return;
+      }
+      if (t.closest('#connectBtn')) { onConnectClick(); return; }
+      if (t.closest('#pingBtn')) { probeSelected(); return; }
+      if (t.closest('#probeAllBtn')) { probeAll(); return; }
+      if (t.closest('#subRefreshBtn')) { refreshActiveSub(); return; }
+      if (t.closest('#bundleToggle')) { toggleBundle(); return; }
+
+      const srv = t.closest('[data-srv-id]');
+      if (srv) { selectServer(srv.dataset.srvId); return; }
+
+      const nav = t.closest('[data-nav]');
+      if (nav) { handleNav(nav.dataset.nav); return; }
+
+      const toggle = t.closest('[data-set-toggle]');
+      if (toggle) {
+        if (toggle.disabled || toggle.getAttribute('aria-disabled') === 'true') return;
+        setToggle(toggle.dataset.setToggle, toggle.getAttribute('aria-checked') !== 'true');
+        return;
+      }
+
+      const segCore = t.closest('[data-set-core]');
+      if (segCore) { if (!segCore.disabled) setCore(segCore.dataset.setCore); return; }
+
+      const segMode = t.closest('[data-set-mode]');
+      if (segMode) { if (!segMode.disabled) setMode(segMode.dataset.setMode); return; }
+
+      const act = t.closest('[data-action]');
+      if (act) { if (!act.disabled) runAction(act.dataset.action, act); return; }
+    });
+
+    // Поиск по серверам.
+    els.locSearch.addEventListener('input', () => renderServers());
     els.locSearch.addEventListener('keydown', (e) => {
       if (e.key !== 'Escape') return;
       if (els.locSearch.value) {
         e.preventDefault();
         els.locSearch.value = '';
-        renderServers('');
+        renderServers();
       } else {
         els.locSearch.blur();
       }
     });
 
-    els.locList.addEventListener('click', (e) => {
-      const row = e.target.closest('[data-loc]');
-      if (row) selectLocation(row.dataset.loc);
+    // Селект автообновления подписок.
+    document.addEventListener('change', (e) => {
+      const t = e.target;
+      if (t && t.id === 'setSubAuto') setSubAutoUpdate(t.value);
     });
 
-    // Навигация: рельс и кнопка «История обновлений» в карточке подписки.
-    document.querySelectorAll('[data-nav]').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        const target = btn.dataset.nav;
-        if (target === 'connect') {
-          if (openPageName) closePage();
-          if (isMobile()) window.scrollTo({ top: 0, behavior: 'smooth' });
-          els.connectBtn.focus({ preventScroll: true });
-        } else {
-          if (isMobile()) window.scrollTo({ top: 0 });
-          openPage(target);
-        }
-      });
+    // Ввод в модалке вопроса по Enter, Escape — на уровне input.
+    els.askInput.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') { e.preventDefault(); submitAsk(); }
+      else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); cancelAsk(); }
+    });
+    els.askInput.addEventListener('input', () => {
+      if (!els.askError.hidden) { els.askError.hidden = true; els.askError.textContent = ''; }
     });
 
-    document.querySelector('[data-focus-servers]').addEventListener('click', () => {
-      if (openPageName) closePage();
-      if (isMobile()) els.servers.scrollIntoView({ behavior: 'smooth', block: 'start' });
-      els.locSearch.focus({ preventScroll: true });
-    });
+    // Enter в полях модалки подписки.
+    const subKeydown = (e) => {
+      if (e.key === 'Enter' && !e.shiftKey && e.target && e.target.tagName !== 'TEXTAREA') {
+        e.preventDefault();
+        submitSubModal();
+      }
+    };
+    els.subUrl.addEventListener('keydown', subKeydown);
+    els.subName.addEventListener('keydown', subKeydown);
 
-    // Меню-поповеры
-    document.querySelectorAll('[data-menu]').forEach((btn) => {
-      btn.addEventListener('click', (e) => {
-        e.stopPropagation();
-        openPopover(btn, btn.dataset.menu);
-      });
-    });
-    els.popover.addEventListener('click', onPopoverClick);
-    document.addEventListener('click', (e) => {
-      if (!openPop) return;
-      if (e.target.closest('#popover') || e.target.closest('[data-menu]')) return;
-      closePopover();
-    });
+    // Клики по фону поповера и закрытие при скролле/ресайзе.
     window.addEventListener('resize', () => closePopover());
-    window.addEventListener('scroll', () => closePopover(), true);
+    window.addEventListener('scroll', () => { if (rt.pop) closePopover(); }, true);
 
-    // Страницы
-    els.pageBack.addEventListener('click', closePage);
-    els.pageBody.addEventListener('click', async (e) => {
-      const toggle = e.target.closest('[data-set-toggle]');
-      if (toggle) { await toggleSetting(toggle.dataset.setToggle); return; }
-      const seg = e.target.closest('[data-set-protocol]');
-      if (seg) { setProtocol(seg.dataset.setProtocol); return; }
-      const act = e.target.closest('[data-action]');
-      if (act) await runAction(act.dataset.action);
-    });
-
-    els.bundleToggle.addEventListener('click', () => {
-      state.bundleCollapsed = !state.bundleCollapsed;
-      applyBundleCollapsed();
-      syncSettingSwitches();
-      persistSoon();
-    });
-
-    els.killSwitch.addEventListener('click', () => toggleSetting('killSwitch'));
-
+    // Клавиатура: Escape и «/».
     document.addEventListener('keydown', (e) => {
       if (e.key === 'Escape') {
-        if (openPop) { e.preventDefault(); closePopover(true); return; }
+        if (!els.askModal.hidden) { e.preventDefault(); cancelAsk(); return; }
+        if (!els.subModal.hidden) { e.preventDefault(); closeSubModal(); return; }
+        if (rt.pop) { e.preventDefault(); closePopover(true); return; }
         const tag = document.activeElement && document.activeElement.tagName;
-        if (openPageName && tag !== 'INPUT' && tag !== 'TEXTAREA' && tag !== 'SELECT') {
+        if (rt.openPageName && tag !== 'INPUT' && tag !== 'TEXTAREA' && tag !== 'SELECT') {
           e.preventDefault();
           closePage();
         }
         return;
       }
       if (e.key !== '/' || e.ctrlKey || e.metaKey || e.altKey) return;
-      const tag = document.activeElement && document.activeElement.tagName;
-      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+      if (!els.askModal.hidden || !els.subModal.hidden || rt.pop) return;
+      const ae = document.activeElement;
+      const tag = ae && ae.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || (ae && ae.isContentEditable)) return;
       e.preventDefault();
-      if (openPageName) closePage();
+      if (rt.openPageName) closePage();
       if (isMobile()) els.servers.scrollIntoView({ behavior: 'smooth', block: 'start' });
       els.locSearch.focus({ preventScroll: true });
     });
-
-    document.querySelector('.brand').addEventListener('click', (e) => e.preventDefault());
-
-    window.addEventListener('beforeunload', persistNow);
   }
 
   /* ============================================================
-     Настольный режим: сведения, автозапуск, первый замер
+     События ядра VPN и часы
      ============================================================ */
+
+  let vpnEventsBound = false;
+
+  function bindVpnEvents() {
+    if (vpnEventsBound) return;
+    const events = Desktop.events();
+    if (!events || typeof events.listen !== 'function') return;
+    try {
+      events.listen('vpn-exit', (event) => {
+        onVpnExit(event && event.payload ? event.payload : null);
+      });
+      vpnEventsBound = true;
+    } catch (e) { /* события недоступны */ }
+  }
+
+  function startClock() {
+    if (rt.timersStarted) return;
+    rt.timersStarted = true;
+    setInterval(() => {
+      if (rt.status !== 'connected') return;
+      const text = fmtTime(sessionSeconds());
+      if (els.timer.textContent !== text) els.timer.textContent = text;
+      const st = document.getElementById('stTimer');
+      if (st && st.textContent !== text) st.textContent = text;
+    }, 1000);
+
+    // Фоновая проверка подписок и ядер раз в 5 минут.
+    setInterval(() => {
+      if (state.settings.subAutoUpdate > 0) runSubAutoUpdate();
+      if (state.settings.coreAutoUpdate) runCoreAutoUpdate();
+    }, 5 * 60 * 1000);
+  }
+
+  /* ============================================================
+     Запуск настольной части (Tauri)
+     ============================================================ */
+
+  function startedAtMs(value) {
+    if (typeof value === 'number' && Number.isFinite(value) && value > 0) {
+      return value < 1e12 ? Math.round(value * 1000) : Math.round(value);
+    }
+    if (typeof value === 'string' && value) {
+      const t = Date.parse(value);
+      if (!Number.isNaN(t)) return t;
+      const n = Number(value);
+      if (Number.isFinite(n) && n > 0) return n < 1e12 ? Math.round(n * 1000) : Math.round(n);
+    }
+    return Date.now();
+  }
 
   async function bootDesktop() {
     const core = Desktop.core();
     if (!core) {
-      updater.status = 'unsupported';
-      if (state.status === 'disconnected') refreshRealIp();
+      rt.appInfo.desktop = false;
+      document.documentElement.dataset.desktop = 'false';
+      rt.updater.status = 'unsupported';
+      renderAll();
+      if (rt.openPageName) rerenderPage();
       return;
     }
 
     try {
       const info = await core.invoke('app_info');
-      if (info && typeof info.version === 'string') {
-        appInfo.version = info.version;
-        appInfo.tauri = info.tauri || '';
-        appInfo.os = info.os || 'windows';
-        appInfo.arch = info.arch || '';
-        appInfo.desktop = true;
-        document.documentElement.dataset.desktop = 'true';
+      if (info && typeof info === 'object') {
+        rt.appInfo = {
+          name: info.name || 'Штиль',
+          version: typeof info.version === 'string' && info.version ? info.version : '—',
+          tauri: info.tauri || '',
+          os: info.os || 'windows',
+          arch: info.arch || '',
+          desktop: info.desktop !== false,
+          admin: !!info.admin,
+          paths: info.paths && typeof info.paths === 'object' ? info.paths : {},
+        };
+        document.documentElement.dataset.desktop = rt.appInfo.desktop ? 'true' : 'false';
       }
     } catch (e) { console.warn('app_info', e); }
 
-    try { state.settings.autostart = !!(await core.invoke('autostart_get')); } catch (e) { /* реестр недоступен */ }
+    try {
+      state.settings.autostart = !!(await core.invoke('autostart_get'));
+    } catch (e) { /* реестр недоступен */ }
 
-    paintLocation();
-    updateView();
-    syncSettingSwitches();
-    if (openPageName) rerenderPage();
-    if (state.status === 'disconnected') refreshRealIp();
+    try {
+      const cs = await core.invoke('cores_status');
+      if (cs && typeof cs === 'object') rt.coresStatus = cs;
+    } catch (e) { console.warn('cores_status', e); }
 
-    // Тихий первичный замер: реальная задержка до узлов через Rust.
-    const targets = LOCATIONS.map((l) => ({ id: l.id, host: l.host, port: l.port }));
-    const results = await probeLocations(targets);
-    if (applyProbeResults(results) > 0) {
-      paintLocation();
-      updateView();
-      persistSoon();
-      if (openPageName === 'stats' || openPageName === 'settings') rerenderPage();
+    bindVpnEvents();
+    bindUpdaterEvents();
+
+    // Восстановление реального состояния туннеля после перезапуска окна.
+    try {
+      const st = await core.invoke('vpn_status');
+      if (st && st.running) {
+        rt.status = 'connected';
+        rt.sessionStartedAt = startedAtMs(st.startedAt);
+        rt.busy = false;
+      }
+    } catch (e) { console.warn('vpn_status', e); }
+
+    // Переключатели, зависящие от прав/ядер, могут измениться после загрузки.
+    if (rt.status === 'connected' || rt.status === 'connecting') {
+      persistNow();
     }
+
+    renderAll();
+    if (rt.openPageName) rerenderPage();
+
+    if (rt.status === 'connected') {
+      const token = rt.opSeq;
+      Promise.resolve(core.invoke('ip_check', { port: HTTP_PORT })).then((res) => {
+        if (token !== rt.opSeq || rt.status !== 'connected') return;
+        if (res && res.ok && typeof res.ip === 'string' && res.ip.trim()) {
+          rt.proxyIp = res.ip.trim();
+          updateView();
+          if (rt.openPageName) rerenderPage();
+        }
+      }).catch(() => {});
+    } else if (rt.status === 'disconnected') {
+      refreshRealIp();
+    }
+
+    // Фоновые автообновления после старта.
+    if (state.settings.coreAutoUpdate) setTimeout(() => { runCoreAutoUpdate(); }, 1500);
+    if (state.settings.subAutoUpdate > 0) setTimeout(() => { runSubAutoUpdate(); }, 3000);
   }
 
   /* ============================================================
@@ -1596,26 +3145,13 @@
 
   async function init() {
     await hydrate();
-    ensureWeek();
-    if (!state.updates) state.updates = DEFAULT_UPDATES.map((u) => ({ ...u }));
-    if (state.status === 'connecting') state.status = 'disconnected';
-    const l = current();
-    state.down = l.speed;
-    state.up = l.up;
-    state.ping = l.ping;
-
     buildTicks();
-    bindEvents();
-    bindUpdaterEvents();
-    applyBundleCollapsed();
-    const sub = document.getElementById('subUpdated');
-    if (sub) { sub.textContent = fmtDateTime(state.lastUpdate); sub.setAttribute('datetime', state.lastUpdate); }
-    paintLocation();
-    updateView();
-    syncSettingSwitches();
+    renderAll();
     syncNav();
     startClock();
-    bootDesktop();
+    bindEvents();
+    setSubTab('url');
+    await bootDesktop();
   }
 
   init();

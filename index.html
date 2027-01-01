@@ -10,7 +10,7 @@
   <link rel="stylesheet" href="vendor/dither/dither.css">
 </head>
 <body>
-  <div class="app" id="app" data-state="connected">
+  <div class="app" id="app" data-state="disconnected">
 
     <!-- Rail -->
     <aside class="rail" aria-label="Навигация">
@@ -47,7 +47,7 @@
       </nav>
 
       <div class="rail-foot">
-        <button class="rail-avatar" type="button" data-nav="profile" aria-label="Профиль — Алексей К." title="Профиль">АК</button>
+        <button class="rail-avatar" type="button" data-nav="profile" aria-label="Профиль" title="Профиль">Ш</button>
         <button class="rail-btn" type="button" data-nav="about" aria-label="О приложении" title="О приложении">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <circle cx="12" cy="12" r="8.5"/><path d="M12 11v5"/><path d="M12 7.6v.2"/>
@@ -80,12 +80,12 @@
             <button class="bundle-toggle" id="bundleToggle" type="button" aria-expanded="true" aria-controls="bundleBody" aria-label="Свернуть подписку">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
             </button>
-            <strong class="bundle-title" id="bundleTitle">Штиль Премиум</strong>
+            <strong class="bundle-title" id="bundleTitle">Подписка не добавлена</strong>
             <div class="bundle-actions">
               <button class="bundle-icon" id="subRefreshBtn" type="button" aria-label="Обновить подписку" title="Обновить подписку">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19.5 12a7.5 7.5 0 0 1-12.8 5.3"/><path d="M4.5 12a7.5 7.5 0 0 1 12.8-5.3"/><path d="M17.5 3.2v3.7h-3.7"/><path d="M6.5 20.8v-3.7h3.7"/></svg>
               </button>
-              <button class="bundle-icon" type="button" data-nav="history" aria-label="История обновлений" title="История обновлений">
+              <button class="bundle-icon" type="button" data-nav="history" aria-label="История" title="История">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="8"/><path d="M12 7.8V12l2.8 1.7"/></svg>
               </button>
               <button class="bundle-icon" id="subMenuBtn" type="button" data-menu="bundle" aria-haspopup="menu" aria-expanded="false" aria-label="Меню подписки" title="Меню подписки">
@@ -95,32 +95,36 @@
           </header>
 
           <div class="bundle-body" id="bundleBody">
-            <p class="bundle-sub"><time id="subUpdated" datetime="2026-12-31T17:25:00">31.12.2026 17:25</time> <span aria-hidden="true">·</span> Автообновление — 1 ч.</p>
+            <p class="bundle-sub" id="bundleSub"></p>
 
-            <div class="bundle-bar-row">
+            <div class="bundle-bar-row" id="bundleBarRow" hidden>
               <svg class="bundle-info" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M12 11v5"/><path d="M12 7.6v.2"/></svg>
-              <div class="usage-bar" role="progressbar" aria-label="Использовано трафика" aria-valuemin="0" aria-valuemax="100" aria-valuenow="12.4">
-                <i id="usageFill" style="width:12.4%"></i>
-                <span class="usage-label"><b id="sidebarUsed">12,4</b> ГБ / 100 ГБ</span>
+              <div class="usage-bar" id="usageBar" role="progressbar" aria-label="Использовано трафика" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
+                <i id="usageFill"></i>
+                <span class="usage-label" id="usageLabel"></span>
               </div>
-              <span class="bundle-expiry">Истекает: 31.01.2027</span>
+              <span class="bundle-expiry" id="bundleExpiry" hidden></span>
             </div>
 
-            <div class="bundle-details">
-              <b>Алексей К.</b>
-              <span>@alexey.k</span>
-              <span>Осталось дней: 31</span>
-              <span>Тариф: «Свобода»</span>
-            </div>
+            <p class="sub-usage-note" id="bundleUsageNote" hidden></p>
 
-            <div class="ks-row">
-              <span id="ksLabel">Kill Switch</span>
-              <button class="switch" id="killSwitch" type="button" role="switch" aria-checked="true" aria-labelledby="ksLabel"><i aria-hidden="true"></i></button>
+            <div class="bundle-details" id="bundleDetails" hidden></div>
+
+            <div class="bundle-cta" id="bundleCta" hidden>
+              <p class="bundle-empty-text">Подписка не добавлена. Добавьте ссылку на подписку или вставьте список ссылок.</p>
+              <div class="bundle-cta-actions">
+                <button class="btn-primary" type="button" data-action="open-add-sub">Добавить подписку</button>
+                <button class="btn-ghost" type="button" data-nav="subscriptions">Управление подписками</button>
+              </div>
             </div>
           </div>
         </section>
 
         <div class="server-list" id="locList" role="listbox" aria-label="Серверы"></div>
+        <div class="loc-empty" id="locNoSub" hidden>
+          <p>Добавьте подписку, чтобы увидеть серверы</p>
+          <button class="btn-primary" type="button" data-action="open-add-sub">Добавить подписку</button>
+        </div>
         <p class="loc-empty" id="locEmpty" hidden>Ничего не найдено. Попробуйте другой запрос.</p>
       </div>
     </section>
@@ -133,20 +137,20 @@
       <header class="stage-top">
         <div class="status-block">
           <div class="status-line">
-            <div class="status" id="statusText"><i aria-hidden="true"></i><span>Защищено</span></div>
+            <div class="status" id="statusText"><i aria-hidden="true"></i><span>Не защищено</span></div>
             <span class="status-sep" aria-hidden="true"></span>
-            <div class="timer" id="timer" aria-label="Время сеанса">00:14:32</div>
+            <div class="timer" id="timer" aria-label="Время сеанса">00:00:00</div>
           </div>
           <div class="ip-line" id="ipChip" role="status" aria-live="polite">
             <i class="ip-dot" aria-hidden="true"></i>
-            <span id="ipText">IP скрыт</span>
+            <span id="ipText">IP виден</span>
             <span class="ip-sep" aria-hidden="true"></span>
-            <span class="ip-num" id="ipValue">185.24.98.112</span>
+            <span class="ip-num" id="ipValue">—</span>
           </div>
         </div>
 
-        <button class="proto" id="protoBtn" type="button" data-menu="protocol" aria-haspopup="menu" aria-expanded="false" aria-label="Протокол: VLESS Reality">
-          <span id="protoLabel">VLESS · Reality</span>
+        <button class="proto" id="protoBtn" type="button" data-menu="protocol" aria-haspopup="menu" aria-expanded="false" aria-label="Ядро и режим">
+          <span id="protoLabel">Xray · Прокси</span>
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
         </button>
       </header>
@@ -160,40 +164,40 @@
           </svg>
           <i class="dial-halo" aria-hidden="true"></i>
           <i class="dial-rim" aria-hidden="true"></i>
-          <button class="dial" id="connectBtn" type="button" aria-pressed="true" aria-label="Отключить VPN">
+          <button class="dial" id="connectBtn" type="button" aria-pressed="false" aria-label="Включить VPN">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true">
               <path d="M12 3.2v8.4"/><path d="M6.5 6.4a8.2 8.2 0 1 0 11 0"/>
             </svg>
-            <span class="dial-label" id="dialLabel">Отключить</span>
+            <span class="dial-label" id="dialLabel">Включить</span>
           </button>
         </div>
 
         <div class="stage-metrics" aria-label="Показатели соединения">
           <div class="metric">
-            <span class="metric-label">Загрузка</span>
-            <div class="metric-val"><strong id="mDown">48,2</strong><em>Мбит/с</em></div>
-          </div>
-          <div class="metric">
-            <span class="metric-label">Отдача</span>
-            <div class="metric-val"><strong id="mUp">12,6</strong><em>Мбит/с</em></div>
-          </div>
-          <div class="metric">
             <span class="metric-label">Задержка</span>
-            <div class="metric-val"><strong id="mPing">24</strong><em>мс</em></div>
+            <div class="metric-val"><strong id="mPing">—</strong><em>мс</em></div>
+          </div>
+          <div class="metric">
+            <span class="metric-label">Ядро</span>
+            <div class="metric-val"><strong id="mCore">—</strong></div>
+          </div>
+          <div class="metric">
+            <span class="metric-label">Режим</span>
+            <div class="metric-val"><strong id="mMode">—</strong></div>
           </div>
         </div>
       </section>
 
       <footer class="stage-foot">
         <div class="stage-current">
-          <span class="stage-flag" id="stageCode" aria-hidden="true">NL</span>
-          <strong class="stage-city" id="stageCity">Амстердам</strong>
-          <p class="conn-sub" id="connSub">Нидерланды · 24 мс</p>
+          <span class="stage-flag" id="stageCode" aria-hidden="true">—</span>
+          <strong class="stage-city" id="stageCity">Сервер не выбран</strong>
+          <p class="conn-sub" id="connSub">Соединение не защищено</p>
         </div>
-        <button class="ping-btn" id="pingBtn" type="button">Тест пинга</button>
+        <button class="ping-btn" id="pingBtn" type="button" disabled>Тест пинга</button>
       </footer>
 
-      <!-- Внутренние страницы: статистика, настройки, профиль, о приложении, история -->
+      <!-- Внутренние страницы: статистика, настройки, профиль, подписки, о приложении, история -->
       <section class="page" id="page" hidden aria-labelledby="pageTitle">
         <header class="page-head">
           <button class="page-back" id="pageBack" type="button" aria-label="Назад к подключению" title="Назад">
@@ -210,7 +214,65 @@
   <div class="popover" id="popover" role="menu" hidden></div>
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
+  <!-- Модальное окно добавления подписки -->
+  <div class="modal-backdrop" id="subModal" hidden>
+    <section class="modal" role="dialog" aria-modal="true" aria-labelledby="subModalTitle">
+      <header class="modal-head">
+        <h2 class="modal-title" id="subModalTitle">Добавить подписку</h2>
+        <button class="icon-btn" type="button" data-close-modal aria-label="Закрыть" title="Закрыть">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>
+        </button>
+      </header>
+      <div class="modal-body">
+        <div class="tabs" role="tablist" aria-label="Способ добавления">
+          <button class="tab is-active" type="button" role="tab" id="subTabUrl" aria-selected="true" aria-controls="subUrlField" data-sub-tab="url">Ссылка</button>
+          <button class="tab" type="button" role="tab" id="subTabLinks" aria-selected="false" aria-controls="subLinksField" data-sub-tab="links">Ссылки</button>
+        </div>
+        <label class="field" id="subUrlField">
+          <span class="field-label">Адрес подписки</span>
+          <input class="input" id="subUrl" type="url" placeholder="https://…" autocomplete="off" spellcheck="false">
+        </label>
+        <label class="field" id="subLinksField" hidden>
+          <span class="field-label">Список ссылок</span>
+          <textarea class="textarea" id="subLinks" placeholder="vless://…&#10;vmess://…&#10;trojan://…&#10;ss://…&#10;hysteria2://…&#10;tuic://…&#10;или base64" spellcheck="false" autocomplete="off"></textarea>
+        </label>
+        <label class="field">
+          <span class="field-label">Название <em>необязательно</em></span>
+          <input class="input" id="subName" type="text" placeholder="Например, Основная" autocomplete="off">
+        </label>
+        <p class="field-hint" id="subHint">Для ссылки сервер загрузит подписку и заголовки трафика. Для списка ссылок разбор идёт локально.</p>
+        <p class="modal-error" id="subError" role="alert" hidden></p>
+      </div>
+      <footer class="modal-foot">
+        <button class="btn-ghost" type="button" data-close-modal>Отмена</button>
+        <button class="btn-primary" type="button" id="subSubmit">Добавить</button>
+      </footer>
+    </section>
+  </div>
+
+  <!-- Модальное окно ввода/подтверждения -->
+  <div class="modal-backdrop" id="askModal" hidden>
+    <section class="modal modal--sm" role="dialog" aria-modal="true" aria-labelledby="askTitle">
+      <header class="modal-head">
+        <h2 class="modal-title" id="askTitle">Вопрос</h2>
+      </header>
+      <div class="modal-body">
+        <label class="field" id="askField">
+          <span class="field-label" id="askLabel"></span>
+          <input class="input" id="askInput" type="text" autocomplete="off" spellcheck="false">
+        </label>
+        <p class="field-hint" id="askHint" hidden></p>
+        <p class="modal-error" id="askError" role="alert" hidden></p>
+      </div>
+      <footer class="modal-foot">
+        <button class="btn-ghost" type="button" id="askCancel">Отмена</button>
+        <button class="btn-primary" type="button" id="askOk">ОК</button>
+      </footer>
+    </section>
+  </div>
+
   <script src="vendor/dither/dither-bg.js"></script>
+  <script src="engines.js"></script>
   <script src="app.js"></script>
 </body>
 </html>

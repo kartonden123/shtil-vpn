@@ -8,7 +8,16 @@
 //!  • хранение состояния интерфейса в %APPDATA%\ru.shtil.vpn\state.json;
 //!  • автозапуск при входе в Windows;
 //!  • реальный TCP-замер задержки до узлов (команда `net_probe`);
-//!  • проверка и установка обновлений с GitHub Releases (tauri-plugin-updater).
+//!  • загрузка подписок без CORS (`net_fetch`) и проверка внешнего IP (`ip_check`);
+//!  • запуск ядер Xray / sing-box, системный прокси и TUN (`vpn_*`);
+//!  • обновление ядер с GitHub Releases (`cores_*`) и перезапуск от администратора;
+//!  • проверка и установка обновлений приложения (tauri-plugin-updater).
+
+mod cores;
+mod net;
+mod paths;
+mod vpn;
+mod win;
 
 use std::io::Write;
 use std::net::{TcpStream, ToSocketAddrs};
@@ -24,6 +33,8 @@ use tauri::{AppHandle, Emitter, Manager, State, WindowEvent};
 use tauri_plugin_autostart::{MacosLauncher, ManagerExt as _};
 use tauri_plugin_updater::UpdaterExt;
 use tauri_plugin_window_state::StateFlags;
+
+use vpn::VpnState;
 
 /* ============================================================
    Общее состояние оболочки
@@ -64,6 +75,16 @@ fn read_close_to_tray(app: &AppHandle) -> bool {
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
+struct AppPaths {
+    bundled_cores_dir: String,
+    user_cores_dir: String,
+    rules_dir: String,
+    data_dir: String,
+    logs_dir: String,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
 struct AppInfo {
     name: String,
     version: String,
@@ -71,10 +92,12 @@ struct AppInfo {
     os: String,
     arch: String,
     desktop: bool,
+    admin: bool,
+    paths: AppPaths,
 }
 
 #[tauri::command]
-fn app_info() -> AppInfo {
+fn app_info(app: AppHandle) -> AppInfo {
     AppInfo {
         name: "Штиль".into(),
         version: env!("CARGO_PKG_VERSION").into(),
@@ -82,6 +105,14 @@ fn app_info() -> AppInfo {
         os: std::env::consts::OS.into(),
         arch: std::env::consts::ARCH.into(),
         desktop: true,
+        admin: win::is_admin(),
+        paths: AppPaths {
+            bundled_cores_dir: paths::bundled_cores_dir(&app).to_string_lossy().into_owned(),
+            user_cores_dir: paths::user_cores_dir().to_string_lossy().into_owned(),
+            rules_dir: paths::rules_dir(&app).to_string_lossy().into_owned(),
+            data_dir: paths::local_base().to_string_lossy().into_owned(),
+            logs_dir: paths::logs_dir().to_string_lossy().into_owned(),
+        },
     }
 }
 
@@ -96,11 +127,18 @@ fn state_load(app: AppHandle) -> Result<Option<String>, String> {
 }
 
 #[tauri::command]
-fn state_save(app: AppHandle, shared: State<'_, Arc<Shared>>, state: String) -> Result<(), String> {
+fn state_save(
+    app: AppHandle,
+    shared: State<'_, Arc<Shared>>,
+    state: String,
+) -> Result<(), String> {
     let parsed: serde_json::Value =
         serde_json::from_str(&state).map_err(|e| format!("некорректное состояние: {e}"))?;
 
-    if let Some(flag) = parsed.pointer("/settings/closeToTray").and_then(|v| v.as_bool()) {
+    if let Some(flag) = parsed
+        .pointer("/settings/closeToTray")
+        .and_then(|v| v.as_bool())
+    {
         shared.close_to_tray.store(flag, Ordering::Relaxed);
     }
 
@@ -108,7 +146,8 @@ fn state_save(app: AppHandle, shared: State<'_, Arc<Shared>>, state: String) -> 
     let tmp = path.with_extension("json.tmp");
     {
         let mut file = std::fs::File::create(&tmp).map_err(|e| format!("запись: {e}"))?;
-        file.write_all(state.as_bytes()).map_err(|e| format!("запись: {e}"))?;
+        file.write_all(state.as_bytes())
+            .map_err(|e| format!("запись: {e}"))?;
         let _ = file.sync_all();
     }
     // На Windows rename поверх существующего файла может быть запрещён — заменяем вручную.
@@ -134,6 +173,32 @@ fn autostart_set(app: AppHandle, enabled: bool) -> Result<bool, String> {
     };
     result.map_err(|e| format!("автозапуск: {e}"))?;
     Ok(manager.is_enabled().unwrap_or(enabled))
+}
+
+/// Перезапуск приложения с правами администратора (UAC). Текущий процесс
+/// останавливает VPN, освобождает single-instance и завершается; новый
+/// экземпляр ждёт завершения старого (аргумент `--elevated-replace <pid>`).
+#[tauri::command]
+async fn restart_elevated(
+    app: AppHandle,
+    state: State<'_, Arc<VpnState>>,
+) -> Result<bool, String> {
+    if win::is_admin() {
+        return Err("Приложение уже запущено с правами администратора".into());
+    }
+    let exe = std::env::current_exe()
+        .map_err(|e| format!("не удалось определить путь к приложению: {e}"))?;
+    let pid = std::process::id();
+    win::shell_execute_runas(&exe, &format!("--elevated-replace {pid}"))?;
+
+    let vpn_state = Arc::clone(state.inner());
+    vpn::cleanup_all(&vpn_state);
+    let _ = &app;
+    std::thread::spawn(|| {
+        std::thread::sleep(Duration::from_millis(250));
+        std::process::exit(0);
+    });
+    Ok(true)
 }
 
 /// Запись текста в системный буфер обмена (Windows, CF_UNICODETEXT).
@@ -291,7 +356,7 @@ async fn net_probe(targets: Vec<ProbeTarget>) -> Vec<ProbeResult> {
 }
 
 /* ============================================================
-   Обновления (GitHub Releases → latest.json)
+   Обновления приложения (GitHub Releases → latest.json)
    ============================================================ */
 
 #[derive(Clone, Serialize)]
@@ -313,7 +378,10 @@ struct UpdateProgress {
 #[tauri::command]
 async fn update_check(app: AppHandle) -> Result<Option<UpdateInfo>, String> {
     let updater = app.updater().map_err(|e| format!("обновлятор: {e}"))?;
-    let update = updater.check().await.map_err(|e| format!("проверка обновлений: {e}"))?;
+    let update = updater
+        .check()
+        .await
+        .map_err(|e| format!("проверка обновлений: {e}"))?;
     Ok(update.map(|u| UpdateInfo {
         version: u.version.clone(),
         current_version: u.current_version.clone(),
@@ -323,7 +391,10 @@ async fn update_check(app: AppHandle) -> Result<Option<UpdateInfo>, String> {
 }
 
 #[tauri::command]
-async fn update_install(app: AppHandle) -> Result<(), String> {
+async fn update_install(
+    app: AppHandle,
+    state: State<'_, Arc<VpnState>>,
+) -> Result<(), String> {
     let updater = app.updater().map_err(|e| format!("обновлятор: {e}"))?;
     let update = updater
         .check()
@@ -354,6 +425,8 @@ async fn update_install(app: AppHandle) -> Result<(), String> {
         .await
         .map_err(|e| format!("установка обновления: {e}"))?;
 
+    // Перед перезапуском останавливаем ядро и возвращаем системный прокси.
+    vpn::cleanup_all(&state);
     app.restart();
 }
 
@@ -429,6 +502,19 @@ fn build_tray(app: &tauri::App) -> tauri::Result<()> {
    ============================================================ */
 
 fn main() {
+    // Криптопровайдер rustls (ring) нужен для HTTPS-запросов reqwest.
+    #[allow(deprecated)]
+    let _ = rustls::crypto::ring::default_provider().install_default();
+
+    // Перезапуск с правами администратора: ждём, пока старый экземпляр
+    // завершится и освободит мьютекс single-instance.
+    let args: Vec<String> = std::env::args().collect();
+    if let Some(pos) = args.iter().position(|a| a == "--elevated-replace") {
+        if let Some(pid) = args.get(pos + 1).and_then(|s| s.parse::<u32>().ok()) {
+            win::wait_pid_exit(pid, 15000);
+        }
+    }
+
     let shared = Arc::new(Shared {
         close_to_tray: AtomicBool::new(true),
         quitting: AtomicBool::new(false),
@@ -437,7 +523,7 @@ fn main() {
     let close_flag = Arc::clone(&shared);
     let close_for_event = Arc::clone(&shared);
 
-    tauri::Builder::default()
+    let app = tauri::Builder::default()
         // Один экземпляр: повторный запуск поднимает уже открытое окно.
         .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
             show_main(app);
@@ -455,18 +541,30 @@ fn main() {
         )
         .plugin(tauri_plugin_updater::Builder::new().build())
         .manage(Arc::clone(&shared))
+        .manage(Arc::new(VpnState::new()))
         .invoke_handler(tauri::generate_handler![
             app_info,
             state_load,
             state_save,
             autostart_get,
             autostart_set,
+            restart_elevated,
             net_probe,
             copy_text,
             update_check,
-            update_install
+            update_install,
+            net::net_fetch,
+            net::ip_check,
+            vpn::vpn_start,
+            vpn::vpn_stop,
+            vpn::vpn_status,
+            cores::cores_status,
+            cores::cores_check,
+            cores::cores_update
         ])
         .setup(move |app| {
+            // Последствия аварийного завершения: вернуть системный прокси.
+            vpn::startup_cleanup();
             close_flag.close_to_tray.store(
                 read_close_to_tray(app.handle()),
                 Ordering::Relaxed,
@@ -491,6 +589,15 @@ fn main() {
                 }
             }
         })
-        .run(tauri::generate_context!())
+        .build(tauri::generate_context!())
         .expect("не удалось запустить «Штиль»");
+
+    let cleanup_handle = app.handle().clone();
+    app.run(move |_handle, event| {
+        if let tauri::RunEvent::Exit = event {
+            if let Some(state) = cleanup_handle.try_state::<Arc<VpnState>>() {
+                vpn::cleanup_all(&state);
+            }
+        }
+    });
 }

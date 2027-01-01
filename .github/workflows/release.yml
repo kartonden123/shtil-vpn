@@ -34,6 +34,10 @@ jobs:
         working-directory: desktop
         run: npm ci
 
+      - name: Встроенные ядра и правила маршрутизации
+        working-directory: desktop
+        run: npm run prepare-cores
+
       - name: Сборка NSIS-установщика и публикация релиза
         uses: tauri-apps/tauri-action@v0
         env:

@@ -6,6 +6,10 @@ desktop/src-tauri/gen/
 desktop/dist/
 desktop/*.log
 
+# Скачиваемые при сборке ядра и правила (готовит scripts/prepare-cores.mjs)
+desktop/src-tauri/resources/cores/
+desktop/src-tauri/resources/rules/
+
 # Ключи подписи обновлений и секреты — никогда не коммитить
 *.key
 *.key.pub

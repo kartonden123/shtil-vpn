@@ -1,24 +1,28 @@
 # Штиль — VPN-клиент для Windows
 
-Минималистичный настольный клиент: **Tauri 2 (Rust + WebView2)** и интерфейс на чистом HTML/CSS/JS без сборщика.
+Минималистичный настольный VPN-клиент: **Tauri 2 (Rust + WebView2)** и интерфейс на чистом HTML/CSS/JS без сборщика.
 
-- один экземпляр приложения, иконка в системном трее, сворачивание в трей при закрытии;
-- сохранение состояния в `%APPDATA%\ru.shtil.vpn\state.json`;
-- автозапуск при входе в Windows (реестр пользователя);
-- реальный TCP-замер задержки до узлов и реальный внешний IP при отключённом VPN;
-- автообновления: `tauri-plugin-updater` + GitHub Releases (`latest.json`) + подпись minisign;
+- подписки: добавление по URL или вставкой ссылок/base64, обновление по расписанию, переименование, удаление, выбор активной, профиль и трафик из `subscription-userinfo`;
+- протоколы: `vless://`, `vmess://`, `trojan://`, `ss://` (Xray и sing-box), `hysteria2://`, `tuic://` (sing-box);
+- реальные ядра: встроенные Xray-core и sing-box, обновление с GitHub Releases (вручную и автоматически);
+- режимы: системный прокси Windows без прав администратора (Xray / sing-box) и TUN через sing-box (нужны права администратора);
+- маршрутизация: обход локальных сетей, обход РФ, блокировка рекламы (встроенные `geoip.dat`/`geosite.dat` и `.srs`-правила);
+- проверка внешнего IP через туннель, TCP-замер задержки до узлов;
+- один экземпляр приложения, трей, сворачивание в трей, автозапуск, хранение состояния в `%APPDATA%\ru.shtil.vpn\state.json`;
+- автообновление приложения: `tauri-plugin-updater` + GitHub Releases (`latest.json`) + подпись minisign;
 - фон сцены — элемент каталога Dotmira `magicui--dither-pointer-demo` (Magic UI, MIT), исходники без изменений в `vendor/dotmira/`.
-
-> VPN-туннель в этой версии демонстрационный: подключение меняет состояние интерфейса, но не поднимает реальный туннель (нет VPN-сервера и прав администратора). Всё остальное — пинги, IP, персистентность, трей, автозапуск, обновления — работает по-настоящему.
 
 ## Структура
 
 ```
 index.html, styles.css, app.js   интерфейс (открывается и как обычная веб-страница)
+engines.js                       парсер ссылок/подписок и генератор конфигов Xray / sing-box
 fonts/, vendor/                  шрифты и сборка фона Dotmira (dither-bg.js, dither.css)
 desktop/                         настольная оболочка Tauri
   scripts/sync-renderer.mjs      копирует веб-часть в desktop/renderer перед сборкой
-  src-tauri/                     Rust-бэкенд: трей, состояние, автозапуск, net_probe, updater
+  scripts/prepare-cores.mjs      скачивает ядра и правила в src-tauri/resources перед сборкой
+  src-tauri/                     Rust-бэкенд: трей, подписки, VPN/прокси, ядра, обновления
+  src-tauri/nsis/                шаблон и графика NSIS-установщика
 .github/workflows/release.yml    CI: сборка NSIS + публикация релиза и latest.json по тегу v*
 ```
 
@@ -29,10 +33,13 @@ desktop/                         настольная оболочка Tauri
 ```powershell
 cd desktop
 npm install
-npm run dev      # запуск в режиме разработки
-npm run exe      # только shtil.exe (desktop/src-tauri/target/release/shtil.exe)
-npm run build    # NSIS-установщик + подписанный артефакт обновления
+npm run prepare-cores   # скачать Xray, sing-box, wintun и правила в src-tauri/resources
+npm run dev             # запуск в режиме разработки
+npm run exe             # только shtil.exe (desktop/src-tauri/target/release/shtil.exe)
+npm run build           # NSIS-установщик + подписанный артефакт обновления
 ```
+
+Версии встроенных ядер можно закрепить переменными `XRAY_VERSION` / `SINGBOX_VERSION` (с ведущей `v`), по умолчанию — значения из `desktop/scripts/prepare-cores.mjs`.
 
 Для `npm run build` нужен приватный ключ подписи обновлений (в репозиторий не входит):
 
@@ -43,18 +50,31 @@ npm run build
 
 Публичный ключ прописан в `desktop/src-tauri/tauri.conf.json` → `plugins.updater.pubkey`.
 
+## Данные приложения
+
+- `%APPDATA%\ru.shtil.vpn\state.json` — состояние интерфейса (подписки, серверы, настройки);
+- `%LOCALAPPDATA%\ru.shtil.vpn\cores\` — обновлённые пользовательские ядра (имеют приоритет над встроенными);
+- `%LOCALAPPDATA%\ru.shtil.vpn\run\` — временный конфиг запущенного ядра и резервная копия системного прокси;
+- `%LOCALAPPDATA%\ru.shtil.vpn\logs\` — логи ядер (`xray.log`, `singbox.log`).
+
+При запуске и выходе приложение возвращает исходные параметры системного прокси, если они были изменены.
+
 ## Автообновления
 
-1. Поднимите версию в `desktop/src-tauri/Cargo.toml` и `desktop/src-tauri/tauri.conf.json` (и `desktop/package.json`).
-2. Закоммитьте и поставьте тег: `git tag v1.0.1 && git push origin v1.0.1`.
-3. GitHub Actions (`.github/workflows/release.yml`) соберёт установщик, подпишет его ключом из секрета `TAURI_SIGNING_PRIVATE_KEY` и создаст релиз с `latest.json`.
+1. Поднимите версию в `desktop/src-tauri/Cargo.toml`, `desktop/src-tauri/tauri.conf.json` и `desktop/package.json`.
+2. Закоммитьте и поставьте тег: `git tag v2.0.1 && git push origin v2.0.1`.
+3. GitHub Actions (`.github/workflows/release.yml`) скачает ядра, соберёт установщик, подпишет его ключом из секрета `TAURI_SIGNING_PRIVATE_KEY` и создаст релиз с `latest.json`.
 4. Установленная версия приложения увидит обновление в «О приложении» → «Проверить обновления» → «Установить и перезапустить».
 
 Секреты репозитория: `TAURI_SIGNING_PRIVATE_KEY` (обязательно), `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` (если ключ с паролем).
 
-Обновление работает только для версии, установленной через NSIS-установщик (portable-exe обновиться не сможет).
+Обновление приложения работает только для версии, установленной через NSIS-установщик (portable-exe обновиться не сможет).
 
 ## Лицензии
 
-- Фон: Magic UI Dither, MIT — см. `vendor/dotmira/meta.json` и `vendor/dither/README.md`.
-- Остальной код — © Штиль.
+- Xray-core — MPL-2.0 (встроен в установщик);
+- sing-box — GPL-3.0 (встроен в установщик);
+- Wintun — GPL-2.0 с исключением для распространения (встроен в установщик);
+- гео-базы Xray и правила sing-box (`geoip-ru.srs` и др.) — из репозиториев SagerNet;
+- фон: Magic UI Dither, MIT — см. `vendor/dotmira/meta.json` и `vendor/dither/README.md`;
+- остальной код — © Штиль.
