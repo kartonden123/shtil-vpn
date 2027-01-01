@@ -15,11 +15,32 @@
     vmess: { label: 'VMess', badge: 'VM', cores: ['xray', 'singbox'] },
     trojan: { label: 'Trojan', badge: 'TR', cores: ['xray', 'singbox'] },
     ss: { label: 'Shadowsocks', badge: 'SS', cores: ['xray', 'singbox'] },
+    socks: { label: 'SOCKS5', badge: 'S5', cores: ['xray', 'singbox'] },
     hysteria2: { label: 'Hysteria2', badge: 'HY', cores: ['singbox'] },
     tuic: { label: 'TUIC', badge: 'TU', cores: ['singbox'] },
   };
 
-  const LINK_RE = /^(vless|vmess|trojan|ss|hysteria2|hy2|tuic):\/\//i;
+  const LINK_RE = /^(vless|vmess|trojan|ss|socks5?|hysteria2|hy2|tuic):\/\//i;
+
+  // Ключи шифрования содержимого подписок Happ (AES-128-GCM).
+  // Опубликованы в документации Happ (dev-docs/encrypting-subscription-content).
+  const HAPP_BODY_KEYS = {
+    key01: 'key01:3jk#R2d&Dd',
+    key02: 'key02:+]%4ij#P"/',
+    key03: 'key03:?&YNg/"L3}',
+    key04: 'key04:+-4b"-?S${',
+    key05: "key05:N5<a/(~jJ'",
+    key06: 'key06:s5\\["=`uC/',
+    key07: "key07:(H+b'')_@5",
+    key08: "key08:W'=)[/~i9w",
+    key09: "key09:'2%`C~>)_d",
+    key10: "key10:)\\'h]*#7MP",
+  };
+  const HAPP_IV = (() => {
+    const iv = new Uint8Array(12);
+    iv.fill(0x6b);
+    return iv;
+  })();
 
   /* ---------- base64 / utf-8 ---------- */
 
@@ -52,8 +73,54 @@
     return bytes ? utf8Decode(bytes) : null;
   }
 
+  function utf8Encode(str) {
+    if (typeof TextEncoder !== 'undefined') return new TextEncoder().encode(String(str));
+    const bin = unescape(encodeURIComponent(String(str)));
+    const out = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+    return out;
+  }
+
+  function b64EncodeBytes(bytes) {
+    let bin = '';
+    for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
+    if (typeof btoa === 'function') return btoa(bin);
+    if (typeof Buffer !== 'undefined') return Buffer.from(bytes).toString('base64');
+    return '';
+  }
+
+  function b64EncodeText(str) {
+    return b64EncodeBytes(utf8Encode(str));
+  }
+
   function safeDecode(s) {
     try { return decodeURIComponent(s); } catch (e) { return s; }
+  }
+
+  function parsePortRanges(value) {
+    const out = [];
+    for (const part of String(value || '').split(',')) {
+      const t = part.trim();
+      if (!t) continue;
+      const m = /^(\d{1,5})(?:\s*[-:]\s*(\d{1,5}))?$/.exec(t);
+      if (!m) continue;
+      const a = Number(m[1]);
+      const b = Number(m[2] || m[1]);
+      if (a < 1 || b > 65535 || a > b) continue;
+      out.push([a, b]);
+    }
+    return out;
+  }
+
+  function parseDurationSeconds(value) {
+    if (typeof value === 'number') return Number.isFinite(value) && value > 0 ? value : 0;
+    const m = /^(\d+(?:\.\d+)?)\s*(ms|s|m|h)?$/i.exec(String(value || '').trim());
+    if (!m) return 0;
+    const n = Number(m[1]);
+    const unit = (m[2] || 's').toLowerCase();
+    const mul = unit === 'ms' ? 0.001 : unit === 'm' ? 60 : unit === 'h' ? 3600 : 1;
+    const secs = n * mul;
+    return Number.isFinite(secs) && secs > 0 ? Math.max(1, Math.round(secs)) : 0;
   }
 
   function splitHostPort(s) {
@@ -102,9 +169,11 @@
     const schemeMatch = /^([a-z0-9+.-]+):\/\//i.exec(line);
     let scheme = schemeMatch[1].toLowerCase();
     if (scheme === 'hy2') scheme = 'hysteria2';
+    if (scheme === 'socks5') scheme = 'socks';
     try {
       if (scheme === 'vmess') return parseVmess(line);
       if (scheme === 'ss') return parseSS(line);
+      if (scheme === 'socks') return parseSocks(line);
       return parseUrlLink(scheme, line);
     } catch (e) {
       return null;
@@ -120,7 +189,21 @@
     const port = Number(u.port) || defaultPort;
 
     let name = '';
-    if (u.hash && u.hash.length > 1) name = safeDecode(u.hash.slice(1));
+    let description = '';
+    if (u.hash && u.hash.length > 1) {
+      const rawHash = u.hash.slice(1);
+      const hashQ = rawHash.indexOf('?');
+      name = safeDecode(hashQ >= 0 ? rawHash.slice(0, hashQ) : rawHash).trim();
+      if (hashQ >= 0) {
+        try {
+          const desc = new URLSearchParams(rawHash.slice(hashQ + 1)).get('serverDescription') || '';
+          if (desc) {
+            const decodedDesc = b64DecodeText(desc);
+            description = (decodedDesc != null ? decodedDesc : safeDecode(desc)).trim();
+          }
+        } catch (e) { /* без описания */ }
+      }
+    }
 
     let security = String(q.get('security') || '').toLowerCase();
     if (scheme === 'trojan' && !security) security = 'tls';
@@ -133,6 +216,7 @@
     const p = {
       protocol: scheme,
       name,
+      description,
       host,
       port,
       link: line,
@@ -166,14 +250,92 @@
       p.password = safeDecode(u.username || '') + (u.password ? ':' + safeDecode(u.password) : '');
       if (!p.password) return null;
     } else if (scheme === 'hysteria2') {
-      p.password = safeDecode(u.username || '') + (u.password ? ':' + safeDecode(u.password) : '');
+      const auth = q.get('auth');
+      if (auth) p.password = safeDecode(auth);
+      else p.password = safeDecode(u.username || '') + (u.password ? ':' + safeDecode(u.password) : '');
       if (!p.password) return null;
+      const portsRaw = q.get('port') || q.get('mport') || q.get('ports') || '';
+      const ranges = parsePortRanges(portsRaw);
+      if (ranges.length) p.serverPorts = ranges;
+      const hop = Number(q.get('mportHopInt') || q.get('hop_interval') || q.get('hop-interval'));
+      if (Number.isFinite(hop) && hop > 0) p.hopInterval = Math.round(hop);
     } else if (scheme === 'tuic') {
       p.uuid = safeDecode(u.username || '');
       p.password = safeDecode(u.password || '');
       if (!p.uuid) return null;
     }
     return p;
+  }
+
+  // SOCKS5 в Happ: socks://user:pass@host:port, socks://<base64(user:pass)>@host:port
+  // и socks://<base64(user:pass@host:port)>.
+  function parseSocks(line) {
+    let rest = line.replace(/^socks5?:\/\//i, '');
+    let name = '';
+    const hashIdx = rest.indexOf('#');
+    if (hashIdx >= 0) {
+      const rawHash = rest.slice(hashIdx + 1);
+      const hashQ = rawHash.indexOf('?');
+      name = safeDecode(hashQ >= 0 ? rawHash.slice(0, hashQ) : rawHash).trim();
+      rest = rest.slice(0, hashIdx);
+    }
+    const qIdx = rest.indexOf('?');
+    if (qIdx >= 0) rest = rest.slice(0, qIdx);
+    rest = rest.trim();
+    if (!rest) return null;
+
+    let userinfo = '';
+    let hostport = '';
+    if (rest.includes('@')) {
+      const at = rest.lastIndexOf('@');
+      userinfo = rest.slice(0, at);
+      hostport = rest.slice(at + 1).replace(/\/+$/, '');
+    } else {
+      const decoded = b64DecodeText(rest);
+      let parsedFromBlob = false;
+      if (decoded) {
+        const d = decoded.trim();
+        if (d.includes('@')) {
+          const at = d.lastIndexOf('@');
+          userinfo = d.slice(0, at);
+          hostport = d.slice(at + 1).replace(/\/+$/, '');
+          parsedFromBlob = true;
+        } else {
+          const hp0 = splitHostPort(d);
+          if (hp0 && hp0.host && hp0.port) { hostport = d; parsedFromBlob = true; }
+        }
+      }
+      if (!parsedFromBlob) hostport = rest.replace(/\/+$/, '');
+    }
+
+    let user = '';
+    let pass = '';
+    if (userinfo) {
+      let creds = '';
+      const dec = b64DecodeText(userinfo);
+      if (dec && dec.includes(':')) creds = dec;
+      else creds = safeDecode(userinfo);
+      const ci = creds.indexOf(':');
+      if (ci >= 0) { user = creds.slice(0, ci); pass = creds.slice(ci + 1); }
+      else user = creds;
+    }
+    const hp = splitHostPort(hostport.trim());
+    if (!hp || !hp.host || !hp.port) return null;
+    return {
+      protocol: 'socks',
+      name,
+      host: hp.host,
+      port: hp.port,
+      link: line,
+      user,
+      pass,
+      security: 'none',
+      network: 'tcp',
+      sni: '', fp: '', pbk: '', sid: '', spx: '', flow: '', encryption: 'none',
+      wsHost: '', path: '', serviceName: '', grpcMode: '', headerType: '',
+      alpn: [], allowInsecure: false,
+      obfs: '', obfsPassword: '', congestion: '', udpRelayMode: '',
+    };
   }
 
   function parseVmess(line) {
@@ -314,21 +476,6 @@
     return { servers, invalid, unsupported };
   }
 
-  function parseSubscription(text) {
-    const clean = String(text == null ? '' : text).replace(/^\uFEFF/, '').trim();
-    if (!clean) return { servers: [], invalid: 0, unsupported: 0, format: 'empty' };
-    let res = parseLines(clean);
-    if (res.servers.length > 0) return { ...res, format: 'links' };
-    // Возможно, вся подписка закодирована в base64.
-    const decoded = b64DecodeText(clean);
-    if (decoded && /:\/\//.test(decoded)) {
-      res = parseLines(decoded);
-      if (res.servers.length > 0) return { ...res, format: 'base64' };
-      return { ...res, format: 'base64' };
-    }
-    return { ...res, format: 'unknown' };
-  }
-
   function parseUserInfo(value) {
     if (!value) return null;
     const out = {};
@@ -348,9 +495,39 @@
     };
   }
 
+  function decodeRfc2047(value) {
+    if (!/=\?[^?]+\?[bBqQ]\?[^?]*\?=/i.test(value)) return value;
+    const joined = value.replace(/\?=\s+=\?/g, '?==?');
+    return joined.replace(/=\?([^?]+)\?([bBqQ])\?([^?]*)\?=/g, (all, charset, enc, data) => {
+      try {
+        const cs = String(charset || 'utf-8').toLowerCase();
+        let bytes;
+        if (enc.toLowerCase() === 'b') {
+          bytes = b64ToBytes(data);
+          if (!bytes) return all;
+        } else {
+          const chars = [];
+          const s = data.replace(/_/g, ' ');
+          for (let i = 0; i < s.length; i++) {
+            if (s[i] === '=' && /^[0-9a-f]{2}$/i.test(s.slice(i + 1, i + 3))) {
+              chars.push(parseInt(s.slice(i + 1, i + 3), 16));
+              i += 2;
+            } else {
+              chars.push(s.charCodeAt(i) & 0xff);
+            }
+          }
+          bytes = new Uint8Array(chars);
+        }
+        try { return new TextDecoder(cs).decode(bytes); } catch (e) { return utf8Decode(bytes); }
+      } catch (e) {
+        return all;
+      }
+    });
+  }
+
   function parseProfileTitle(value) {
     if (!value) return '';
-    const v = String(value).trim();
+    let v = decodeRfc2047(String(value).trim());
     if (!v) return '';
     if (/^base64:/i.test(v)) {
       const d = b64DecodeText(v.slice(7));
@@ -361,7 +538,531 @@
       const d = b64DecodeText(v);
       if (d && /[\p{L}\p{N}]/u.test(d) && !/[\u0000-\u001F]/.test(d)) return d.trim();
     }
-    return v;
+    if (/%[0-9A-Fa-f]{2}/.test(v)) {
+      const d = safeDecode(v);
+      if (d && !/[\u0000-\u001F]/.test(d)) v = d;
+    }
+    return v.trim();
+  }
+
+  function parseContentDispositionTitle(value) {
+    if (!value) return '';
+    const s = String(value);
+    let m = /filename\*\s*=\s*(?:UTF-8|utf-8)''([^;]+)/.exec(s);
+    if (m) return stripTitleExt(safeDecode(m[1].trim().replace(/^"|"$/g, '')));
+    m = /filename\s*=\s*"([^"]+)"/i.exec(s) || /filename\s*=\s*([^;]+)/i.exec(s);
+    if (m) return stripTitleExt(safeDecode(m[1].trim()));
+    return '';
+  }
+
+  function stripTitleExt(name) {
+    return String(name || '').replace(/\.(ya?ml|json|txt|conf)$/i, '').trim();
+  }
+
+  /* ---------- директивы и метаданные в теле подписки ---------- */
+
+  function emptyMeta() {
+    return { title: '', userinfo: null, updateInterval: 0, webPageUrl: '', supportUrl: '', announce: '', announceUrl: '' };
+  }
+
+  function mergeMeta(base, extra) {
+    const out = { ...base };
+    if (!extra) return out;
+    for (const k of Object.keys(extra)) {
+      const v = extra[k];
+      if (!v) continue;
+      if (k === 'updateInterval') {
+        if (!out.updateInterval) out.updateInterval = v;
+      } else if (k === 'userinfo') {
+        if (!out.userinfo) out.userinfo = v;
+      } else if (!out[k]) {
+        out[k] = v;
+      }
+    }
+    return out;
+  }
+
+  function extractDirectives(text) {
+    const meta = emptyMeta();
+    const keep = [];
+    for (const rawLine of String(text == null ? '' : text).split(/\r?\n/)) {
+      if (!/^\s*(?:#|\/\/)/.test(rawLine)) { keep.push(rawLine); continue; }
+      const m = /^\s*(?:#|\/\/)\s*([a-z0-9_.-]+)\s*:\s*(.*?)\s*$/i.exec(rawLine);
+      if (!m) continue;
+      const key = m[1].toLowerCase();
+      const val = m[2];
+      if (key === 'profile-title' || key === 'title' || key === 'remarks') {
+        if (!meta.title) meta.title = parseProfileTitle(val);
+      } else if (key === 'subscription-userinfo' || key === 'userinfo') {
+        if (!meta.userinfo) meta.userinfo = parseUserInfo(val);
+      } else if (key === 'profile-update-interval' || key === 'update-interval') {
+        const n = Number(val);
+        if (!meta.updateInterval && Number.isFinite(n) && n > 0) meta.updateInterval = Math.round(n);
+      } else if (key === 'profile-web-page-url' || key === 'web-page-url' || key === 'homepage') {
+        if (!meta.webPageUrl) meta.webPageUrl = val;
+      } else if (key === 'support-url') {
+        if (!meta.supportUrl) meta.supportUrl = val;
+      } else if (key === 'announce' || key === 'announcement' || key === 'description') {
+        if (!meta.announce) meta.announce = val;
+      } else if (key === 'announce-url' || key === 'announcement-url') {
+        if (!meta.announceUrl) meta.announceUrl = val;
+      }
+    }
+    return { meta, body: keep.join('\n') };
+  }
+
+  /* ---------- JSON-подписки: Xray, sing-box, SIP008 ---------- */
+
+  function encPart(v) { return encodeURIComponent(String(v == null ? '' : v)); }
+  function fmtHost(host) {
+    const h = String(host || '');
+    return h.includes(':') && !h.startsWith('[') ? `[${h}]` : h;
+  }
+
+  function buildQuery(params) {
+    const parts = [];
+    for (const [k, v] of Object.entries(params || {})) {
+      if (v == null || v === '' || v === false) continue;
+      if (Array.isArray(v)) {
+        if (!v.length) continue;
+        parts.push(`${encodeURIComponent(k)}=${encodeURIComponent(v.join(','))}`);
+      } else if (v === true) {
+        parts.push(`${encodeURIComponent(k)}=1`);
+      } else {
+        parts.push(`${encodeURIComponent(k)}=${encodeURIComponent(String(v))}`);
+      }
+    }
+    return parts.length ? '?' + parts.join('&') : '';
+  }
+
+  function withName(uri, name) {
+    const base = String(uri).split('#')[0];
+    const n = String(name || '').trim();
+    return n ? `${base}#${encodeURIComponent(n)}` : base;
+  }
+
+  function xrayStreamToParams(ss) {
+    const s = ss && typeof ss === 'object' ? ss : {};
+    const network = normalizeNetwork(s.network || s.net || 'tcp');
+    const out = { type: network };
+    const tls = s.tlsSettings && typeof s.tlsSettings === 'object' ? s.tlsSettings : null;
+    const reality = s.realitySettings && typeof s.realitySettings === 'object' ? s.realitySettings : null;
+    let security = String(s.security || '').toLowerCase();
+    if (!security) {
+      if (reality && (reality.publicKey || reality.pbk)) security = 'reality';
+      else if (tls) security = 'tls';
+      else security = 'none';
+    }
+    if (security === 'xtls') security = 'tls';
+    if (!['tls', 'reality', 'none'].includes(security)) security = 'none';
+    out.security = security;
+    const t = security === 'reality' ? (reality || {}) : (tls || {});
+    const sni = t.serverName || t.sni || t.peer || '';
+    if (sni) out.sni = sni;
+    const fp = t.fingerprint || t.fp || '';
+    if (fp) out.fp = fp;
+    if (security === 'reality') {
+      const pbk = t.publicKey || t.pbk || '';
+      if (pbk) out.pbk = pbk;
+      if (t.shortId) out.sid = t.shortId;
+      if (t.spiderX) out.spx = t.spiderX;
+      if (t.allowInsecure === true || t.skipCertVerify === true) out.allowInsecure = '1';
+    } else if (t.allowInsecure === true || t.skipCertVerify === true) {
+      out.allowInsecure = '1';
+    }
+    if (Array.isArray(t.alpn) && t.alpn.length) out.alpn = t.alpn.join(',');
+    else if (typeof t.alpn === 'string' && t.alpn) out.alpn = t.alpn;
+
+    if (network === 'ws') {
+      const ws = s.wsSettings || {};
+      if (ws.path) out.path = ws.path;
+      const h = ws.headers && typeof ws.headers === 'object' ? ws.headers : {};
+      const host = h.Host || h.host || ws.host || '';
+      if (host) out.host = Array.isArray(host) ? host.join(',') : host;
+    } else if (network === 'grpc') {
+      const g = s.grpcSettings || {};
+      if (g.serviceName) out.serviceName = g.serviceName;
+      if (g.multiMode) out.mode = 'multi';
+    } else if (network === 'http') {
+      const hh = s.httpSettings || {};
+      if (hh.path) out.path = hh.path;
+      if (hh.host) out.host = Array.isArray(hh.host) ? hh.host.join(',') : hh.host;
+    } else if (network === 'httpupgrade') {
+      const hu = s.httpupgradeSettings || {};
+      if (hu.path) out.path = hu.path;
+      if (hu.host) out.host = Array.isArray(hu.host) ? hu.host.join(',') : hu.host;
+    } else if (network === 'xhttp' || network === 'splithttp') {
+      const xh = s.xhttpSettings || s.splithttpSettings || {};
+      out.type = 'xhttp';
+      if (xh.path) out.path = xh.path;
+      if (xh.host) out.host = xh.host;
+      if (xh.mode) out.mode = xh.mode;
+    } else if (network === 'tcp') {
+      const tcp = s.tcpSettings || {};
+      const header = tcp.header && typeof tcp.header === 'object' ? tcp.header : {};
+      if (header.type) out.headerType = header.type;
+    } else {
+      out.type = network;
+    }
+    return out;
+  }
+
+  function xrayOutboundLinks(outbound, fallbackName) {
+    const protocol = String(outbound && outbound.protocol || '').toLowerCase();
+    if (!['vless', 'vmess', 'trojan', 'shadowsocks', 'ss', 'socks', 'hysteria', 'hysteria2', 'hy2'].includes(protocol)) return [];
+    const st = outbound.settings && typeof outbound.settings === 'object' ? outbound.settings : {};
+    const tag = typeof outbound.tag === 'string' ? outbound.tag.trim() : '';
+    const genericTag = !tag || /^(proxy|outbound|server|vless|vmess|trojan|shadowsocks|socks|hysteria2?)(-\d+)?$/i.test(tag);
+    const linkName = (!genericTag ? tag : '') || fallbackName || '';
+    const stream = xrayStreamToParams(outbound.streamSettings || outbound.stream_settings);
+    const endpoints = [];
+    if (protocol === 'vless' || protocol === 'vmess') {
+      if (Array.isArray(st.vnext)) {
+        for (const node of st.vnext) {
+          const users = Array.isArray(node.users) && node.users.length ? node.users : [node];
+          for (const user of users) {
+            endpoints.push({
+              address: node.address,
+              port: node.port,
+              id: user.id || user.uuid || st.id || '',
+              flow: user.flow || st.flow || '',
+              encryption: user.encryption || st.encryption || 'none',
+              alterId: Number(user.alterId != null ? user.alterId : (st.alterId || 0)) || 0,
+              cipher: user.security || user.scy || st.security || st.scy || 'auto',
+            });
+          }
+        }
+      } else if (st.address) {
+        const users = Array.isArray(st.users) && st.users.length ? st.users : [st];
+        for (const user of users) {
+          endpoints.push({
+            address: st.address,
+            port: st.port,
+            id: user.id || user.uuid || st.id || '',
+            flow: user.flow || st.flow || '',
+            encryption: user.encryption || st.encryption || 'none',
+            alterId: Number(user.alterId != null ? user.alterId : (st.alterId || 0)) || 0,
+            cipher: user.security || user.scy || st.security || st.scy || 'auto',
+          });
+        }
+      }
+    } else if (protocol === 'trojan') {
+      const list = Array.isArray(st.servers) ? st.servers : (st.address ? [st] : []);
+      for (const srv of list) endpoints.push({ address: srv.address, port: srv.port, password: srv.password || st.password || '' });
+    } else if (protocol === 'shadowsocks' || protocol === 'ss') {
+      const list = Array.isArray(st.servers) ? st.servers : (st.address ? [st] : []);
+      for (const srv of list) endpoints.push({ address: srv.address, port: srv.port, method: srv.method || st.method || '', password: srv.password || st.password || '' });
+    } else if (protocol === 'socks') {
+      const list = Array.isArray(st.servers) ? st.servers : (st.address ? [st] : []);
+      for (const srv of list) {
+        const users = Array.isArray(srv.users) && srv.users.length ? srv.users : [srv];
+        for (const u of users) endpoints.push({ address: srv.address, port: srv.port, user: u.user || srv.user || st.user || '', pass: u.pass || u.password || srv.pass || st.pass || '' });
+      }
+    } else if (protocol === 'hysteria' || protocol === 'hysteria2' || protocol === 'hy2') {
+      const list = Array.isArray(st.servers) ? st.servers : (st.address ? [st] : []);
+      const hs = outbound.streamSettings && outbound.streamSettings.hysteriaSettings ? outbound.streamSettings.hysteriaSettings : {};
+      for (const srv of list) endpoints.push({ address: srv.address, port: srv.port, password: srv.auth || hs.auth || st.auth || '' });
+    }
+
+    const links = [];
+    for (const ep of endpoints) {
+      const host = ep.address;
+      const port = Number(ep.port);
+      if (!host || !Number.isFinite(port) || port <= 0 || port > 65535) continue;
+      const base = `${fmtHost(host)}:${port}`;
+      const name = linkName || `${host}:${port}`;
+      if (protocol === 'vless') {
+        if (!ep.id) continue;
+        const params = { ...stream };
+        if (ep.flow) params.flow = ep.flow;
+        if (ep.encryption && ep.encryption !== 'none') params.encryption = ep.encryption;
+        links.push(withName(`vless://${encPart(ep.id)}@${base}${buildQuery(params)}`, name));
+      } else if (protocol === 'vmess') {
+        if (!ep.id) continue;
+        const obj = {
+          v: '2', ps: name, add: host, port: String(port), id: ep.id,
+          aid: String(ep.alterId || 0), scy: ep.cipher || 'auto',
+          net: stream.type || 'tcp', type: stream.headerType || 'none',
+          host: stream.host || '', path: stream.path || '',
+          tls: stream.security === 'tls' || stream.security === 'reality' ? 'tls' : '',
+          sni: stream.sni || '', alpn: stream.alpn || '', fp: stream.fp || '',
+        };
+        links.push(`vmess://${b64EncodeText(JSON.stringify(obj))}`);
+      } else if (protocol === 'trojan') {
+        if (!ep.password) continue;
+        links.push(withName(`trojan://${encPart(ep.password)}@${base}${buildQuery(stream)}`, name));
+      } else if (protocol === 'shadowsocks' || protocol === 'ss') {
+        if (!ep.method || !ep.password) continue;
+        links.push(withName(`ss://${b64EncodeText(`${ep.method}:${ep.password}`)}@${base}`, name));
+      } else if (protocol === 'socks') {
+        const cred = ep.user || ep.pass ? `${b64EncodeText(`${ep.user || ''}:${ep.pass || ''}`)}@` : '';
+        links.push(withName(`socks://${cred}${base}`, name));
+      } else if (protocol === 'hysteria' || protocol === 'hysteria2' || protocol === 'hy2') {
+        if (!ep.password) continue;
+        const q = buildQuery({ sni: stream.sni || '', allowInsecure: stream.allowInsecure ? '1' : '' });
+        links.push(withName(`hysteria2://${encPart(ep.password)}@${base}${q}`, name));
+      }
+    }
+    return links;
+  }
+
+  function singBoxOutboundLinks(out, fallbackName) {
+    const type = String(out && (out.type || out.protocol) || '').toLowerCase();
+    if (!['vless', 'vmess', 'trojan', 'shadowsocks', 'ss', 'socks', 'hysteria2', 'hy2'].includes(type)) return [];
+    const host = out.server || out.address || '';
+    let port = Number(out.server_port != null ? out.server_port : out.port);
+    if (!port && Array.isArray(out.server_ports) && out.server_ports.length) {
+      const m = /^(\d{1,5})/.exec(String(out.server_ports[0]));
+      if (m) port = Number(m[1]);
+    }
+    if (!host || !Number.isFinite(port) || port <= 0 || port > 65535) return [];
+    const tag = typeof out.tag === 'string' ? out.tag.trim() : '';
+    const genericTag = !tag || /^(proxy|outbound|server)(-\d+)?$/i.test(tag);
+    const linkName = (!genericTag ? tag : '') || fallbackName || '';
+    const name = linkName || `${host}:${port}`;
+    const tls = out.tls && typeof out.tls === 'object' ? out.tls : {};
+    const reality = tls.reality && typeof tls.reality === 'object' ? tls.reality : {};
+    const useTls = !!(tls.enabled || reality.enabled);
+    const security = reality.enabled ? 'reality' : (useTls ? 'tls' : 'none');
+    const tr = out.transport && typeof out.transport === 'object' ? out.transport : {};
+    let network = normalizeNetwork(tr.type || 'tcp');
+    if (tr.type === 'http') network = 'http';
+    const params = { type: network };
+    if (type === 'hysteria2' || type === 'hy2') params.security = 'tls';
+    else if (security !== 'none') params.security = security;
+    if (tls.server_name) params.sni = tls.server_name;
+    if (tls.utls && tls.utls.fingerprint) params.fp = tls.utls.fingerprint;
+    if (security === 'reality') {
+      if (reality.public_key) params.pbk = reality.public_key;
+      if (reality.short_id) params.sid = reality.short_id;
+    }
+    if (tls.insecure) params.allowInsecure = '1';
+    if (Array.isArray(tls.alpn) && tls.alpn.length) params.alpn = tls.alpn.join(',');
+    if (network === 'ws') {
+      if (tr.path) params.path = tr.path;
+      const h = tr.headers && typeof tr.headers === 'object' ? tr.headers : {};
+      if (h.Host || h.host) params.host = h.Host || h.host;
+    } else if (network === 'grpc') {
+      if (tr.service_name) params.serviceName = tr.service_name;
+    } else if (network === 'http') {
+      if (tr.path) params.path = tr.path;
+      if (tr.host) params.host = Array.isArray(tr.host) ? tr.host.join(',') : tr.host;
+    } else if (network === 'httpupgrade') {
+      if (tr.path) params.path = tr.path;
+      if (tr.host) params.host = tr.host;
+    }
+    const base = `${fmtHost(host)}:${port}`;
+    if (type === 'vless') {
+      if (!out.uuid) return [];
+      const qp = { ...params };
+      if (out.flow) qp.flow = out.flow;
+      if (out.encryption && out.encryption !== 'none') qp.encryption = out.encryption;
+      return [withName(`vless://${encPart(out.uuid)}@${base}${buildQuery(qp)}`, name)];
+    }
+    if (type === 'vmess') {
+      if (!out.uuid) return [];
+      const obj = {
+        v: '2', ps: name, add: host, port: String(port), id: out.uuid,
+        aid: String(out.alter_id != null ? out.alter_id : (out.alterId || 0)),
+        scy: out.security || 'auto', net: params.type || 'tcp', type: '',
+        host: params.host || '', path: params.path || '',
+        tls: security === 'reality' ? 'tls' : (security === 'tls' ? 'tls' : ''),
+        sni: params.sni || '', alpn: params.alpn || '', fp: params.fp || '',
+      };
+      return [`vmess://${b64EncodeText(JSON.stringify(obj))}`];
+    }
+    if (type === 'trojan') {
+      if (!out.password) return [];
+      return [withName(`trojan://${encPart(out.password)}@${base}${buildQuery(params)}`, name)];
+    }
+    if (type === 'shadowsocks' || type === 'ss') {
+      if (!out.method || !out.password) return [];
+      return [withName(`ss://${b64EncodeText(`${out.method}:${out.password}`)}@${base}`, name)];
+    }
+    if (type === 'socks') {
+      if (out.version && String(out.version) !== '5') return [];
+      const cred = out.username || out.password ? `${b64EncodeText(`${out.username || ''}:${out.password || ''}`)}@` : '';
+      return [withName(`socks://${cred}${base}`, name)];
+    }
+    if (type === 'hysteria2' || type === 'hy2') {
+      if (!out.password) return [];
+      const qp = { ...params };
+      if (out.obfs && out.obfs.type) qp.obfs = out.obfs.type;
+      if (out.obfs && out.obfs.password) qp['obfs-password'] = out.obfs.password;
+      if (Array.isArray(out.server_ports) && out.server_ports.length) {
+        const ranges = [];
+        for (const r of out.server_ports) {
+          const s = String(r).trim();
+          const m = /^(\d{1,5})(?::|-)(\d{1,5})$/.exec(s);
+          if (m) ranges.push(Number(m[1]) === Number(m[2]) ? m[1] : `${m[1]}-${m[2]}`);
+          else if (/^\d{1,5}$/.test(s)) ranges.push(s);
+        }
+        if (ranges.length) qp.port = ranges.join(',');
+      }
+      if (out.hop_interval != null) {
+        const secs = parseDurationSeconds(out.hop_interval);
+        if (secs > 0) qp.mportHopInt = secs;
+      }
+      return [withName(`hysteria2://${encPart(out.password)}@${base}${buildQuery(qp)}`, name)];
+    }
+    return [];
+  }
+
+  function jsonLinksFromValue(data, depth, fallbackName, out) {
+    if (depth > 5 || data == null) return;
+    if (typeof data === 'string') {
+      const s = data.trim();
+      if (s && LINK_RE.test(s)) out.push(s);
+      return;
+    }
+    if (Array.isArray(data)) {
+      for (const item of data) jsonLinksFromValue(item, depth + 1, fallbackName, out);
+      return;
+    }
+    if (typeof data !== 'object') return;
+    const nameHint = typeof data.remarks === 'string' && data.remarks.trim()
+      ? data.remarks.trim()
+      : (typeof data.ps === 'string' && data.ps.trim() ? data.ps.trim() : fallbackName);
+    if (Array.isArray(data.outbounds) || Array.isArray(data.endpoints)) {
+      const list = [].concat(Array.isArray(data.outbounds) ? data.outbounds : [], Array.isArray(data.endpoints) ? data.endpoints : []);
+      for (const ob of list) jsonLinksFromValue(ob, depth + 1, nameHint, out);
+      return;
+    }
+    if (Array.isArray(data.data)) { jsonLinksFromValue(data.data, depth + 1, nameHint, out); return; }
+    if (Array.isArray(data.result)) { jsonLinksFromValue(data.result, depth + 1, nameHint, out); return; }
+    // SIP008 Shadowsocks
+    if (Array.isArray(data.servers) && (data.version != null || data.servers.some((s) => s && s.server && s.method))) {
+      for (const s of data.servers) {
+        if (!s || typeof s !== 'object' || !s.server || !s.method || !s.password) continue;
+        const port = Number(s.server_port != null ? s.server_port : s.port);
+        if (!Number.isFinite(port) || port <= 0 || port > 65535) continue;
+        out.push(withName(`ss://${b64EncodeText(`${s.method}:${s.password}`)}@${fmtHost(s.server)}:${port}`, s.remarks || nameHint || `${s.server}:${port}`));
+      }
+      return;
+    }
+    let links = [];
+    if (typeof data.type === 'string' && (data.server || data.server_port != null)) links = singBoxOutboundLinks(data, nameHint);
+    else if (typeof data.protocol === 'string' && (data.settings || data.streamSettings || data.stream_settings)) links = xrayOutboundLinks(data, nameHint);
+    for (const l of links) out.push(l);
+    if (Array.isArray(data.links)) jsonLinksFromValue(data.links, depth + 1, nameHint, out);
+  }
+
+  function parseJsonLinks(text) {
+    let data;
+    try { data = JSON.parse(String(text || '').trim()); } catch (e) { return null; }
+    const links = [];
+    jsonLinksFromValue(data, 0, '', links);
+    return links;
+  }
+
+  function parseSubscription(text) {
+    const clean = String(text == null ? '' : text).replace(/^\uFEFF/, '').trim();
+    if (!clean) return { servers: [], invalid: 0, unsupported: 0, format: 'empty', meta: emptyMeta() };
+    let meta = emptyMeta();
+
+    const rawDir = extractDirectives(clean);
+    meta = mergeMeta(meta, rawDir.meta);
+
+    // 1. Открытые ссылки (возможно, с #-директивами).
+    let res = parseLines(rawDir.body);
+    if (res.servers.length > 0) return { ...res, format: 'links', meta };
+
+    // 2. JSON-подписка (Xray JSON, sing-box, SIP008).
+    let links = parseJsonLinks(rawDir.body.trim());
+    if (links && links.length) {
+      const jr = parseLines(links.join('\n'));
+      if (jr.servers.length > 0) return { ...jr, format: 'json', meta };
+    }
+
+    // 3. Base64-подписка (целиком или без строк-директив).
+    const candidates = [];
+    const compactRaw = rawDir.body.replace(/\s+/g, '');
+    if (compactRaw) candidates.push(compactRaw);
+    const compactAll = clean.replace(/\s+/g, '');
+    if (compactAll && compactAll !== compactRaw) candidates.push(compactAll);
+    for (const cand of candidates) {
+      const decoded = b64DecodeText(cand);
+      if (!decoded) continue;
+      const decDir = extractDirectives(decoded);
+      meta = mergeMeta(meta, decDir.meta);
+      res = parseLines(decDir.body);
+      if (res.servers.length > 0) return { ...res, format: 'base64', meta };
+      links = parseJsonLinks(decoded.trim());
+      if (links && links.length) {
+        const jr = parseLines(links.join('\n'));
+        if (jr.servers.length > 0) return { ...jr, format: 'base64', meta };
+      }
+    }
+    return { ...res, format: 'unknown', meta };
+  }
+
+  /* ---------- Happ: ссылка-обёртка и шифрование содержимого ---------- */
+
+  function isHappCryptLink(raw) {
+    return /^happ:\/\/crypt\d*\//i.test(String(raw || '').trim());
+  }
+
+  function unwrapAddLink(raw) {
+    let s = String(raw == null ? '' : raw).trim();
+    for (let depth = 0; depth < 4; depth++) {
+      const mAdd = /^happ:\/\/(?:add|import|sub)\/(.+)$/i.exec(s);
+      const mSub = /^sub:\/\/(https?:\/\/.+)$/i.exec(s);
+      if (!mAdd && !mSub) break;
+      let payload = (mAdd ? mAdd[1] : mSub[1]).trim();
+      if (/^https?:\/\//i.test(payload)) { s = payload; continue; }
+      let inner = payload;
+      if (inner.includes('%')) {
+        try { inner = decodeURIComponent(inner); } catch (e) { /* оставляем как есть */ }
+      }
+      inner = inner.trim();
+      if (/^https?:\/\//i.test(inner)) { s = inner; continue; }
+      const dec = b64DecodeText(payload);
+      if (dec && /^https?:\/\//i.test(dec.trim())) { s = dec.trim(); continue; }
+      return '';
+    }
+    return s !== String(raw == null ? '' : raw).trim() && /^https?:\/\//i.test(s) ? s : '';
+  }
+
+  function happKeyParam(url) {
+    try {
+      const u = new URL(String(url));
+      const v = u.searchParams.get('key');
+      return v ? v.trim() : '';
+    } catch (e) {
+      const m = /[?&]key=([^&#]+)/i.exec(String(url || ''));
+      return m ? safeDecode(m[1]).trim() : '';
+    }
+  }
+
+  function happBodyKeyName(url) {
+    const raw = happKeyParam(url);
+    if (!raw) return '';
+    const found = Object.keys(HAPP_BODY_KEYS).find((k) => k.toLowerCase() === raw.toLowerCase());
+    return found || '';
+  }
+
+  async function decryptHappBody(bodyB64, tagB64, keyName) {
+    const keyStr = HAPP_BODY_KEYS[String(keyName || '').toLowerCase()];
+    if (!keyStr) throw new Error('неизвестный ключ шифрования Happ: ' + keyName);
+    const tag = b64ToBytes(String(tagB64 || '').trim());
+    if (!tag || tag.length !== 16) throw new Error('некорректный тег шифрования encrypt-tag');
+    const cipher = b64ToBytes(String(bodyB64 || '').trim());
+    if (!cipher || !cipher.length) throw new Error('пустое зашифрованное тело подписки');
+    const subtle = typeof globalThis !== 'undefined' && globalThis.crypto && globalThis.crypto.subtle ? globalThis.crypto.subtle : null;
+    if (!subtle) throw new Error('WebCrypto недоступен в этой среде');
+    const keyBytes = utf8Encode(keyStr);
+    if (keyBytes.length !== 16) throw new Error('некорректная длина ключа Happ');
+    const key = await subtle.importKey('raw', keyBytes, { name: 'AES-GCM' }, false, ['decrypt']);
+    const combined = new Uint8Array(cipher.length + tag.length);
+    combined.set(cipher, 0);
+    combined.set(tag, cipher.length);
+    let plain;
+    try {
+      plain = await subtle.decrypt({ name: 'AES-GCM', iv: HAPP_IV, tagLength: 128 }, key, combined);
+    } catch (e) {
+      throw new Error('не удалось расшифровать тело подписки (проверьте ключ и тег)');
+    }
+    return utf8Decode(new Uint8Array(plain));
   }
 
   /* ---------- метаданные сервера для интерфейса ---------- */
@@ -463,6 +1164,12 @@
   // Xray 26.x принимает плоские settings для клиентских outbound-ов
   // (без устаревших vnext / servers).
   function xrayOutbound(p) {
+    if (p.protocol === 'socks') {
+      const settings = { address: p.host, port: p.port };
+      if (p.user) settings.user = p.user;
+      if (p.pass) settings.pass = p.pass;
+      return { tag: 'proxy', protocol: 'socks', settings };
+    }
     if (p.protocol === 'ss') {
       if (p.plugin) throw new Error('Shadowsocks с плагином не поддерживается');
       return {
@@ -581,9 +1288,17 @@
     } else if (p.protocol === 'ss') {
       if (p.plugin) throw new Error('Shadowsocks с плагином не поддерживается');
       o = { type: 'shadowsocks', tag: 'proxy', server: p.host, server_port: p.port, method: p.method, password: p.password };
+    } else if (p.protocol === 'socks') {
+      o = { type: 'socks', tag: 'proxy', server: p.host, server_port: p.port, version: '5' };
+      if (p.user) o.username = p.user;
+      if (p.pass) o.password = p.pass;
     } else if (p.protocol === 'hysteria2') {
       o = { type: 'hysteria2', tag: 'proxy', server: p.host, server_port: p.port, password: p.password };
       if (p.obfs === 'salamander') o.obfs = { type: 'salamander', password: p.obfsPassword || '' };
+      if (Array.isArray(p.serverPorts) && p.serverPorts.length) {
+        o.server_ports = p.serverPorts.map(([a, b]) => `${a}:${b}`);
+        if (p.hopInterval > 0) o.hop_interval = `${p.hopInterval}s`;
+      }
     } else if (p.protocol === 'tuic') {
       o = { type: 'tuic', tag: 'proxy', server: p.host, server_port: p.port, uuid: p.uuid, password: p.password };
       if (p.congestion) o.congestion_control = p.congestion;
@@ -673,10 +1388,12 @@
     PROTOCOLS,
     b64ToBytes,
     b64DecodeText,
+    b64EncodeText,
     parseLink,
     parseSubscription,
     parseUserInfo,
     parseProfileTitle,
+    parseContentDispositionTitle,
     hashId,
     serverView,
     flagOf,
@@ -684,5 +1401,10 @@
     buildSingBoxConfig,
     buildConfig,
     normalizeNetwork,
+    isHappCryptLink,
+    unwrapAddLink,
+    happKeyParam,
+    happBodyKeyName,
+    decryptHappBody,
   };
 });

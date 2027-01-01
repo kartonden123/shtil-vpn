@@ -36,12 +36,19 @@ pub struct FetchResult {
     headers: HashMap<String, String>,
 }
 
-const FETCH_HEADERS: [&str; 5] = [
+const FETCH_HEADERS: [&str; 12] = [
     "subscription-userinfo",
     "profile-title",
     "profile-update-interval",
+    "profile-web-page-url",
+    "support-url",
+    "announce",
+    "announce-url",
+    "x-announce-url",
+    "subscription-refill-date",
     "content-disposition",
     "content-type",
+    "encrypt-tag",
 ];
 
 fn map_req_err(e: reqwest::Error) -> String {

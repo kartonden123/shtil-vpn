@@ -9,10 +9,11 @@
   const LS_KEY = 'shtil.state.v2';
   const SOCKS_PORT = 20808;
   const HTTP_PORT = 20809;
-  const NO_SERVERS_MSG = 'В подписке не найдено поддерживаемых серверов (поддержаны vless, vmess, trojan, ss, hysteria2, tuic)';
+  const NO_SERVERS_MSG = 'В подписке не найдено поддерживаемых серверов (поддержаны vless, vmess, trojan, ss, socks, hysteria2, tuic)';
   const SIX_HOURS = 6 * 60 * 60 * 1000;
-  const SUB_URL_HINT = 'Для ссылки сервер загрузит подписку и заголовки трафика. Для списка ссылок разбор идёт локально.';
-  const SUB_LINKS_HINT = 'Вставьте ссылки по одной на строку или base64-подписку. Разбор идёт локально, без обращения к сети.';
+  const HAPP_CRYPT_MSG = 'Это зашифрованная ссылка Happ (happ://crypt…): её содержимое открывает только Happ. Возьмите обычную ссылку подписки https://… в личном кабинете провайдера или вставьте список серверов во вкладку «Ссылки».';
+  const SUB_URL_HINT = 'Ссылка https://… или happ://add/… . Поддержаны форматы Happ: шифрование содержимого (encrypt-tag), #-директивы, JSON, SOCKS5. Ссылки happ://crypt… открывает только Happ.';
+  const SUB_LINKS_HINT = 'Вставьте ссылки по одной на строку, base64-подписку или JSON. Поддержаны vless, vmess, trojan, ss, socks, hysteria2, tuic. Разбор идёт локально.';
 
   /* ============================================================
      Служебные помощники
@@ -332,6 +333,8 @@
       const serverIds = new Set(servers.map((x) => x.id));
       let selectedId = rawEntry && typeof rawEntry.selectedId === 'string' ? rawEntry.selectedId : null;
       if (!selectedId || !serverIds.has(selectedId)) selectedId = servers[0] ? servers[0].id : null;
+      // Подписка без серверов — пустышка: не показываем и не храним.
+      if (!servers.length) continue;
 
       ids.add(id);
       const sub = {
@@ -372,8 +375,12 @@
     }
 
     if (raw.pings && typeof raw.pings === 'object') {
+      const alive = new Set();
+      for (const entry of Object.values(out.subServers)) {
+        if (entry && Array.isArray(entry.servers)) for (const srv of entry.servers) if (srv && srv.id) alive.add(srv.id);
+      }
       for (const [id, ms] of Object.entries(raw.pings)) {
-        if (typeof id !== 'string' || !id) continue;
+        if (typeof id !== 'string' || !id || !alive.has(id)) continue;
         const n = Number(ms);
         if (Number.isFinite(n) && n > 0) out.pings[id] = Math.max(1, Math.round(n));
       }
@@ -2237,9 +2244,18 @@
     const url = els.subUrl.value.trim();
     const text = els.subLinks.value.trim();
 
+    let targetUrl = url;
     if (tab === 'url') {
-      if (!/^https?:\/\//i.test(url)) {
-        showSubError('Ссылка должна начинаться с http:// или https://');
+      if (E.isHappCryptLink(url)) {
+        showSubError(HAPP_CRYPT_MSG);
+        return;
+      }
+      const unwrapped = E.unwrapAddLink(url);
+      if (unwrapped) targetUrl = unwrapped;
+      if (!/^https?:\/\//i.test(targetUrl)) {
+        showSubError(/^happ:\/\//i.test(url)
+          ? 'Поддерживаются ссылки happ://add/… с обычной https://-ссылкой подписки внутри. Ссылки happ://crypt… открывает только Happ.'
+          : 'Ссылка должна начинаться с http:// или https:// (или happ://add/…)');
         return;
       }
       if (!Desktop.core()) {
@@ -2247,7 +2263,7 @@
         return;
       }
     } else if (!text) {
-      showSubError('Введите ссылки или base64-подписку');
+      showSubError('Введите ссылки, base64-подписку или JSON');
       return;
     }
 
@@ -2255,7 +2271,7 @@
     els.subSubmit.disabled = true;
     els.subSubmit.textContent = 'Добавление…';
     try {
-      if (tab === 'url') await addSubscriptionFromUrl(url, name);
+      if (tab === 'url') await addSubscriptionFromUrl(targetUrl, name);
       else addSubscriptionFromInline(text, name);
       rt.subModalSubmitting = false;
       closeSubModal();
@@ -2305,7 +2321,58 @@
     showToast(`${title} · ${sub.count} ${pluralRu(sub.count, 'сервер', 'сервера', 'серверов')}`);
   }
 
+  function subscriptionFailureMessage(text, parsed) {
+    const raw = String(text == null ? '' : text);
+    const trimmed = raw.trim();
+    if (E.isHappCryptLink(trimmed) || /happ:\/\/crypt\d*\//i.test(raw)) return HAPP_CRYPT_MSG;
+    if (/happ:\/\/(?:add|import|sub)\//i.test(trimmed)) {
+      return 'Это ссылка-обёртка Happ. Вставьте её во вкладку «Ссылка» — Штиль развернёт её в обычную ссылку подписки.';
+    }
+    if (/^<!doctype\s+html/i.test(trimmed) || /^<html[\s>]/i.test(trimmed) || (/<html[\s>]/i.test(trimmed) && /<\/html>/i.test(trimmed))) {
+      return 'Сервер вернул веб-страницу вместо подписки. Проверьте, что ссылка ведёт на файл подписки, а не на сайт провайдера.';
+    }
+    if (parsed && parsed.format === 'unknown') {
+      return 'Ответ не похож на подписку: не найдено ни ссылок, ни base64, ни JSON с серверами. ' + NO_SERVERS_MSG;
+    }
+    return NO_SERVERS_MSG;
+  }
+
+  async function parseFetchedSubscription(url, res) {
+    const headers = res && res.headers && typeof res.headers === 'object' ? res.headers : {};
+    const body = res && typeof res.body === 'string' ? res.body : '';
+    const tag = headerOf(headers, 'encrypt-tag');
+    const rawKey = E.happKeyParam(url);
+    const keyName = E.happBodyKeyName(url);
+    let text = body;
+    if (tag && rawKey) {
+      if (!keyName) throw new Error(`Неизвестный ключ шифрования подписки Happ: ${rawKey}`);
+      try {
+        text = await E.decryptHappBody(body, tag, keyName);
+      } catch (e) {
+        throw new Error('Не удалось расшифровать содержимое подписки: ' + humanError(e));
+      }
+    }
+    const parsed = E.parseSubscription(text);
+    if (!parsed.servers.length && tag && !rawKey) {
+      throw new Error('Содержимое подписки зашифровано (encrypt-tag), но в адресе нет параметра key=…');
+    }
+    const meta = parsed.meta || {};
+    const headerTitle = E.parseProfileTitle(headerOf(headers, 'profile-title'))
+      || E.parseContentDispositionTitle(headerOf(headers, 'content-disposition'));
+    const headerUserinfo = E.parseUserInfo(headerOf(headers, 'subscription-userinfo'));
+    return {
+      text,
+      parsed,
+      title: meta.title || headerTitle || '',
+      userinfo: meta.userinfo || headerUserinfo || null,
+    };
+  }
+
   async function addSubscriptionFromUrl(url, name) {
+    if (E.isHappCryptLink(url)) throw new Error(HAPP_CRYPT_MSG);
+    const unwrapped = E.unwrapAddLink(url);
+    if (unwrapped) url = unwrapped;
+    if (!/^https?:\/\//i.test(url)) throw new Error('Ссылка должна начинаться с http:// или https:// (или happ://add/…)');
     const core = Desktop.core();
     if (!core) throw new Error('Доступно в настольной версии');
     let res;
@@ -2317,13 +2384,12 @@
     if (!res || !res.ok) {
       throw new Error(`Сервер подписки ответил HTTP ${res && res.status != null ? res.status : '—'}`);
     }
-    const headers = res.headers && typeof res.headers === 'object' ? res.headers : {};
-    const body = typeof res.body === 'string' ? res.body : '';
-    const parsed = E.parseSubscription(body);
-    if (!parsed.servers.length) throw new Error(NO_SERVERS_MSG);
+    const info = await parseFetchedSubscription(url, res);
+    const parsed = info.parsed;
+    if (!parsed.servers.length) throw new Error(subscriptionFailureMessage(info.text, parsed));
 
-    const userinfo = E.parseUserInfo(headerOf(headers, 'subscription-userinfo'));
-    const title = E.parseProfileTitle(headerOf(headers, 'profile-title')) || '';
+    const title = info.title;
+    const userinfo = info.userinfo;
     const id = `sub_${E.hashId(url)}`;
     const now = new Date().toISOString();
     const existing = state.subscriptions.find((s) => s.id === id);
@@ -2361,7 +2427,10 @@
   function addSubscriptionFromInline(text, name) {
     const content = String(text == null ? '' : text).trim();
     const parsed = E.parseSubscription(content);
-    if (!parsed.servers.length) throw new Error(NO_SERVERS_MSG);
+    if (!parsed.servers.length) throw new Error(subscriptionFailureMessage(content, parsed));
+    const meta = parsed.meta || {};
+    const title = meta.title || '';
+    const userinfo = meta.userinfo || null;
     const id = `sub_${E.hashId(content)}`;
     const now = new Date().toISOString();
     const existing = state.subscriptions.find((s) => s.id === id);
@@ -2371,8 +2440,8 @@
       existing.kind = 'inline';
       existing.content = content;
       existing.url = '';
-      existing.title = '';
-      existing.userinfo = null;
+      existing.title = title;
+      existing.userinfo = userinfo;
       existing.count = parsed.servers.length;
       existing.updatedAt = now;
       installServers(id, parsed.servers);
@@ -2381,15 +2450,15 @@
     } else {
       sub = {
         id,
-        name: name || 'Вставленные ссылки',
+        name: name || title || 'Вставленные ссылки',
         url: '',
         kind: 'inline',
         content,
         addedAt: now,
         updatedAt: now,
-        title: '',
+        title,
         count: parsed.servers.length,
-        userinfo: null,
+        userinfo,
       };
       state.subscriptions.push(sub);
       installServers(id, parsed.servers);
@@ -2422,19 +2491,19 @@
         if (!res || !res.ok) {
           throw new Error(`Сервер подписки ответил HTTP ${res && res.status != null ? res.status : '—'}`);
         }
-        const headers = res.headers && typeof res.headers === 'object' ? res.headers : {};
-        const body = typeof res.body === 'string' ? res.body : '';
-        const parsed = E.parseSubscription(body);
-        if (!parsed.servers.length) throw new Error(NO_SERVERS_MSG);
+        const info = await parseFetchedSubscription(sub.url, res);
+        const parsed = info.parsed;
+        if (!parsed.servers.length) throw new Error(subscriptionFailureMessage(info.text, parsed));
         servers = parsed.servers;
-        const title = E.parseProfileTitle(headerOf(headers, 'profile-title'));
-        if (title) sub.title = title;
-        const ui = E.parseUserInfo(headerOf(headers, 'subscription-userinfo'));
-        if (ui) sub.userinfo = ui;
+        if (info.title) sub.title = info.title;
+        if (info.userinfo) sub.userinfo = info.userinfo;
       } else {
         const parsed = E.parseSubscription(sub.content || '');
-        if (!parsed.servers.length) throw new Error(NO_SERVERS_MSG);
+        if (!parsed.servers.length) throw new Error(subscriptionFailureMessage(sub.content || '', parsed));
         servers = parsed.servers;
+        const meta = parsed.meta || {};
+        if (meta.title) sub.title = meta.title;
+        if (meta.userinfo) sub.userinfo = meta.userinfo;
       }
 
       installServers(sub.id, servers);

@@ -230,17 +230,17 @@
         </div>
         <label class="field" id="subUrlField">
           <span class="field-label">Адрес подписки</span>
-          <input class="input" id="subUrl" type="url" placeholder="https://…" autocomplete="off" spellcheck="false">
+          <input class="input" id="subUrl" type="text" placeholder="https://… или happ://add/…" autocomplete="off" spellcheck="false">
         </label>
         <label class="field" id="subLinksField" hidden>
           <span class="field-label">Список ссылок</span>
-          <textarea class="textarea" id="subLinks" placeholder="vless://…&#10;vmess://…&#10;trojan://…&#10;ss://…&#10;hysteria2://…&#10;tuic://…&#10;или base64" spellcheck="false" autocomplete="off"></textarea>
+          <textarea class="textarea" id="subLinks" placeholder="vless://…&#10;vmess://…&#10;trojan://…&#10;ss://…&#10;socks://…&#10;hysteria2://…&#10;tuic://…&#10;base64, JSON или #-директивы Happ" spellcheck="false" autocomplete="off"></textarea>
         </label>
         <label class="field">
           <span class="field-label">Название <em>необязательно</em></span>
           <input class="input" id="subName" type="text" placeholder="Например, Основная" autocomplete="off">
         </label>
-        <p class="field-hint" id="subHint">Для ссылки сервер загрузит подписку и заголовки трафика. Для списка ссылок разбор идёт локально.</p>
+        <p class="field-hint" id="subHint">Ссылка https://… или happ://add/… . Поддержаны форматы Happ: шифрование содержимого, #-директивы, JSON, SOCKS5. Ссылки happ://crypt… открывает только Happ.</p>
         <p class="modal-error" id="subError" role="alert" hidden></p>
       </div>
       <footer class="modal-foot">
